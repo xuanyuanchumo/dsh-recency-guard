@@ -1,6 +1,6 @@
 {
   "flowId": "gate-check",
-  "current": "FAILED",
+  "current": "PASSED",
   "history": [
     {
       "trigger": "run",
@@ -133,8 +133,32 @@
       "from": "RUNNING",
       "to": "FAILED",
       "at": "2026-11-11T11:28:27.721Z"
+    },
+    {
+      "trigger": "run",
+      "from": "FAILED",
+      "to": "RUNNING",
+      "at": "2026-11-19T09:26:14.249Z"
+    },
+    {
+      "trigger": "any-fail",
+      "from": "RUNNING",
+      "to": "FAILED",
+      "at": "2026-11-19T09:26:14.249Z"
+    },
+    {
+      "trigger": "run",
+      "from": "FAILED",
+      "to": "RUNNING",
+      "at": "2026-11-19T09:29:03.629Z"
+    },
+    {
+      "trigger": "all-pass",
+      "from": "RUNNING",
+      "to": "PASSED",
+      "at": "2026-11-19T09:29:03.629Z"
     }
   ],
-  "updatedAt": "2026-11-11T11:28:27.721Z",
+  "updatedAt": "2026-11-19T09:29:03.629Z",
   "ledgerHead": null
 }

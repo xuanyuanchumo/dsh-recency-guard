@@ -34,6 +34,7 @@ import {
   displayTime,
   omittedNote,
   sanitizeText,
+  toBoundedLines,
   toBoundedLinesWithNote,
   toLines,
 } from './tool-text.ts'
@@ -64,6 +65,18 @@ export type DisplaySection = {
   collapsed: boolean
   /** 本分区被省略的条目数（0 = 全部展示）。 */
   omitted: number
+  /**
+   * 机器可读的**截断原因码**（dsh-ops 模式，T19-02）。
+   *
+   * 为什么需要原因码而不是只给 `omitted` 计数：调用方（模型）拿到
+   * 「省略了 N 项」后，下一句自然会问「为什么省略、怎么拿全量」。原因码把
+   * 这个答案做成可枚举的枚举值，而不是让模型去猜近义词 —— 正是 CLAUDE.md
+   * 「断言锚点必须与实现同源」踩过的坑。三类：
+   * - `list-limit`：条目数超过展示上限（用更大的 `limit` 可扩大）；
+   * - `width`：单条明细折行后仍超行数上限被按行封顶；
+   * - `none`：本分区全部展示，无省略。
+   */
+  truncatedBy?: 'list-limit' | 'width' | 'none'
 }
 
 /** 键值事实（对齐 UI 卡片的 `fields`/`<dl>` 槽：标签与值分列，长值可换行）。 */
@@ -184,14 +197,25 @@ function buildOutcome(draft: OutcomeDraft, data: Record<string, JsonSafe>): Tool
     if (section.items.length === 0) {
       // 空态：必须解释「为什么是空的」，否则用户无法区分「没问题」与「没读到」。
       const empty = sanitizeText(section.empty ?? '（无条目）').text
-      return { title, lines: toLines(empty, ITEM_INDENT), collapsed: section.collapsed ?? false, omitted: 0 }
+      return { title, lines: toLines(empty, ITEM_INDENT), collapsed: section.collapsed ?? false, omitted: 0, truncatedBy: 'none' }
     }
     const { shown, omitted } = bounded(section.items, limit)
     const extra = section.extraOmitted ?? 0
     omittedTotal += omitted + extra
     const lines: string[] = []
+    // 逐条展开时同时盯住**行宽封顶**（`width` 原因码）：某条明细折行后仍超
+    // 行数上限被按行封顶，与「列表条目超限」是两种不同的截断原因，机器可读
+    // 原因码必须区分（T19-02）。`toBoundedLines` 返回 `droppedLines` 才拿得到
+    // 这个信号 —— 旧的 `toBoundedLinesWithNote` 把说明拼进文本就丢了结构信息。
+    let widthClamped = false
     for (const item of shown) {
-      lines.push(...toBoundedLinesWithNote(sanitizeText(item).text, ITEM_INDENT, MAX_ITEM_LINES))
+      const boundedItem = toBoundedLines(sanitizeText(item).text, ITEM_INDENT, MAX_ITEM_LINES)
+      if (boundedItem.droppedLines > 0) widthClamped = true
+      lines.push(...boundedItem.lines)
+      if (boundedItem.droppedLines > 0) {
+        // 与 `toBoundedLinesWithNote` 的说明文案逐字同源，保持文本通道不变。
+        lines.push(...toLines(`… 该条还有 ${boundedItem.droppedLines} 行未显示（完整内容见 data）`, ITEM_INDENT))
+      }
     }
     if (omitted > 0) {
       lines.push(...toLines(omittedNote(omitted, `完整数据见 data；可用 limit 参数扩大`), ITEM_INDENT))
@@ -199,7 +223,10 @@ function buildOutcome(draft: OutcomeDraft, data: Record<string, JsonSafe>): Tool
     if (extra > 0) {
       lines.push(...toLines(omittedNote(extra, `完整数据见 data`), ITEM_INDENT))
     }
-    return { title, lines, collapsed: section.collapsed ?? false, omitted: omitted + extra }
+    // 原因码优先级：列表条目超限 > 单条行宽封顶 > 无省略。三者互斥地反映
+    // 「为什么会少」，调用方据此知道该用更大的 `limit` 还是直接读 `data`。
+    const truncatedBy: DisplaySection['truncatedBy'] = omitted + extra > 0 ? 'list-limit' : widthClamped ? 'width' : 'none'
+    return { title, lines, collapsed: section.collapsed ?? false, omitted: omitted + extra, truncatedBy }
   })
 
   const summary = sanitizeText(draft.summary).text
@@ -240,6 +267,28 @@ function ok(action: string, summary: string, draft: Omit<OutcomeDraft, 'action' 
   return buildOutcome({ action, ok: true, summary, ...draft }, data)
 }
 
+/**
+ * 由 `display` 模型推导尾部的 `Next:` 恢复句（T19-02，dsh-ops 模式）。
+ *
+ * 返回 `null` 表示无省略，不输出该行 —— 无省略时多一行指令是噪音。
+ * 原因码优先级 `list-limit` > `width`：列表条目超限是调用方**能自己修**的
+ * （调大 `limit` 重读），行宽封顶是它**修不了**的（只能读 `data`），
+ * 前者更有行动价值所以优先指路。两者都无则无 Next 句。
+ *
+ * 为什么扫描 sections 而不是只看 `display.omitted`：`omitted` 只回答「少了几项」，
+ * 不回答「为什么少」；原因码 `truncatedBy` 才携带方向。模型按原因码分流恢复策略。
+ */
+export function nextRecoveryLine(model: DisplayModel | undefined | null): string | null {
+  const sections = model?.sections ?? []
+  const reasons = new Set<string>()
+  for (const section of sections) {
+    if (section.truncatedBy && section.truncatedBy !== 'none') reasons.add(section.truncatedBy)
+  }
+  if (reasons.has('list-limit')) return 'Next: 列表按展示上限省略了条目 —— 用更大的 limit 参数重读，或直接读 data 字段取全量。'
+  if (reasons.has('width')) return 'Next: 部分超长明细按行宽封顶 —— 完整内容见 data 字段。'
+  return null
+}
+
 /** 事实行 + 分区标题行 + 明细行 → 命令窗口文本。 */
 export function renderOutcome(outcome: ToolOutcome): string {
   const model = outcome.display
@@ -261,6 +310,14 @@ export function renderOutcome(outcome: ToolOutcome): string {
       body.push(...toBoundedLinesWithNote(sanitizeText(line).text, LINE_INDENT, MAX_FACT_LINES))
     }
   }
+  // Next 恢复句（T19-02，dsh-ops 模式）：有省略时给调用方一条**可执行**的指令，
+  // 而不是只报「少了 N 项」就闭嘴。`data` 字段永远含全量事实，文本层只需指路。
+  // 原因码决定指路方向：list-limit ⇒ 用更大的 limit 重读；width ⇒ 直接读 data。
+  // 为什么放在文本尾部而不是各分区里：调用方扫描的是整条输出，尾部一行
+  // `Next:` 是它最先找的「下一步怎么办」锚点；分区内的省略说明负责「少了多少」，
+  // 两层分工不重复。
+  const nextLine = nextRecoveryLine(model)
+  if (nextLine) body.push(...toLines(nextLine, LINE_INDENT))
   return [head, ...body].join('\n')
 }
 

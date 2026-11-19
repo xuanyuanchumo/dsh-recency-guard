@@ -301,8 +301,20 @@
       "from": "RUNNING",
       "to": "DONE",
       "at": "2026-11-14T02:49:47.288Z"
+    },
+    {
+      "trigger": "run",
+      "from": "DONE",
+      "to": "RUNNING",
+      "at": "2026-11-19T09:30:56.360Z"
+    },
+    {
+      "trigger": "success",
+      "from": "RUNNING",
+      "to": "DONE",
+      "at": "2026-11-19T09:30:56.360Z"
     }
   ],
-  "updatedAt": "2026-11-14T02:49:47.288Z",
+  "updatedAt": "2026-11-19T09:30:56.360Z",
   "ledgerHead": null
 }
