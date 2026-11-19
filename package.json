@@ -68,10 +68,10 @@
     },
     "compatibility": {
       "dshReleases": {
-        "0.2.1-rc.5+": "compatible",
-        "0.2.2-rc.1+": "compatible",
-        "0.2.3-rc.1+": "compatible"
-      }
+        "0.2.1-rc.5+": "compatible"
+      },
+      "policy": "open-ended",
+      "note": "Engines/peers admit all versions >= the floor; unknown future releases are assumed compatible with fail-soft degradation rather than blocked at install time."
     }
   },
   "dependencies": {
@@ -79,10 +79,10 @@
   },
   "peerDependencies": {
     "@deepseek-ai/cordis": ">=4.0.5 <5.0.0",
-    "@deepseek-ai/dsh-app-boot": ">=0.2.1-rc.5 <0.2.2-0 || >=0.2.2-rc.1 <0.2.3-0 || >=0.2.3-rc.1 <0.3.0-0",
-    "@deepseek-ai/dsh-config-editor": ">=0.2.1-rc.5 <0.2.2-0 || >=0.2.2-rc.1 <0.2.3-0 || >=0.2.3-rc.1 <0.3.0-0",
-    "@deepseek-ai/dsh-plugin-manager": ">=0.2.1-rc.5 <0.2.2-0 || >=0.2.2-rc.1 <0.2.3-0 || >=0.2.3-rc.1 <0.3.0-0",
-    "@deepseek-ai/dsh-tools": ">=0.2.1-rc.5 <0.2.2-0 || >=0.2.2-rc.1 <0.2.3-0 || >=0.2.3-rc.1 <0.3.0-0",
+    "@deepseek-ai/dsh-app-boot": ">=0.2.2-rc.1",
+    "@deepseek-ai/dsh-config-editor": ">=0.2.2-rc.1",
+    "@deepseek-ai/dsh-plugin-manager": ">=0.2.2-rc.1",
+    "@deepseek-ai/dsh-tools": ">=0.2.2-rc.1",
     "@deepseek-ai/schemastery": ">=3.18.0 <4.0.0-0"
   },
   "peerDependenciesMeta": {
@@ -136,6 +136,6 @@
     "typescript": "^5.9.0"
   },
   "engines": {
-    "dsh": ">=0.2.1-rc.5 <0.2.2-0 || >=0.2.2-rc.1 <0.2.3-0 || >=0.2.3-rc.1 <0.3.0-0"
+    "dsh": ">=0.2.1-rc.5"
   }
 }

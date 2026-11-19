@@ -332,24 +332,39 @@ function main() {
   check('the spec list is not empty', CAPABILITY_SPECS.length > 0)
   check('every spec appears in the graph', CAPABILITY_SPECS.every((s) => graph.get(s.id) !== undefined))
 
-  // ── v0.11.1 紧急修复回归：宿主预发布版本的 semver 覆盖 ──
-  // 背景（真机实锤）：宿主升级到 0.2.2-rc.1 后，旧范围
-  // `>=0.2.1-rc.5 <0.3.0-0` 按 node-semver 的预发布规则**静默排除**它
-  // （只有与版本 major.minor.patch 元组相同、且自身带预发布标签的比较符
-  // 才放行预发布版本）→ 兼容闸门把插件从 profile 移出、守护失效。
-  // 这里钉死：engines 与每个 @deepseek-ai/dsh-* peer 必须包含显式的
-  // 0.2.2-rc / 0.2.3-rc 分支。
-  console.log('\n== pre-release compat ranges (v0.11.1 emergency fix) ==')
+  // ── 宿主版本兼容性：从枚举分支改为开放式下限（cycle-20） ──
+  // 历史（v0.11.1）：宿主升到 0.2.2-rc.1 后，旧范围 `<0.3.0-0` 按 semver
+  // 预发布规则静默排除它 → 兼容闸门把插件移出 profile、守护失效。当时靠
+  // 显式枚举每个 rc 分支修。但枚举式有两个新代价：① 每来一个版本就要加
+  // 一行，维护负担；② 上限 `<0.3.0-0` 让未来宿主直接装不上（用户明确要求
+  // 「不限版本都能安装」）。
+  // 现状（真机取证）：宿主 app-boot 用 `semver.satisfies(v, range,
+  // {includePrerelease:true})` 放行预发布 —— 枚举的历史根因已不存在。
+  // 因此改为**开放式下限** `>=0.2.1-rc.5`：放行所有未来版本，运行时用
+  // fail-soft 优雅降级兜底（不假装保证新 API 存在，而是缺失时不崩）。
+  // 这里钉死两件事：范围开放（放行未来版本）+ 下限仍在（不假装支持过老宿主）。
+  console.log('\n== open-ended host compat ranges (cycle-20) ==')
   {
     const runtimeRange = String(manifest.engines?.dsh ?? '')
-    check('engines.dsh declares an explicit 0.2.2-rc branch', runtimeRange.includes('>=0.2.2-rc.1'), runtimeRange)
-    check('engines.dsh declares an explicit 0.2.3-rc branch', runtimeRange.includes('>=0.2.3-rc.1'), runtimeRange)
-    check('engines.dsh still excludes 0.3.0 pre-releases', runtimeRange.includes('<0.3.0-0'), runtimeRange)
+    check('engines.dsh keeps a floor (no false support for ancient hosts)', runtimeRange.includes('>=0.2.1-rc.5'), runtimeRange)
+    check('engines.dsh has no upper bound (future hosts can install)', !runtimeRange.includes('<') && !runtimeRange.includes('||'), runtimeRange)
+    // 放行未来版本：0.3.0 稳定 / 1.0.0 / 未来的 rc 都应 satisfies=true。
+    for (const future of ['0.2.3-rc.1', '0.3.0', '0.4.0-rc.2', '1.0.0']) {
+      check(`engines.dsh admits future host ${future}`, semver.satisfies(future, runtimeRange, { includePrerelease: true }), {
+        future,
+        runtimeRange,
+      })
+    }
     const peers = Object.entries(manifest.peerDependencies ?? {}) as Array<[string, string]>
     for (const [name, range] of peers) {
       // 只有 @deepseek-ai/dsh-* 与 dsh 同版本线；cordis 走 4.x、schemastery 走 3.x。
       if (!name.startsWith('@deepseek-ai/dsh-')) continue
-      check(`${name} covers 0.2.2-rc host prereleases`, String(range).includes('>=0.2.2-rc.1'), range)
+      check(`${name} has no upper bound (future hosts can install)`, !String(range).includes('<'), range)
+      check(
+        `${name} admits a future dsh peer line (0.3.0)`,
+        semver.satisfies('0.3.0', String(range), { includePrerelease: true }),
+        range,
+      )
     }
   }
 
@@ -368,7 +383,12 @@ function main() {
       const hostVersion = String(JSON.parse(readFileSync(hostManifestPath, 'utf8')).version ?? '')
       check('the extracted runtime names a host version', hostVersion.length > 0, hostVersion)
       const enginesRange = String(manifest.engines?.dsh ?? '')
-      check('engines.dsh admits the real host version', semver.satisfies(hostVersion, enginesRange), { hostVersion, enginesRange })
+      // 与宿主判定一致（app-boot lib/index.js:1095）：semver.satisfies 必须带
+      // `{includePrerelease:true}`。默认语义下 `>=0.2.1-rc.5` 不放行 0.2.2-rc.1
+      // （预发布元组不同）——但宿主是放行的，测试必须复刻宿主真实判定而不是
+      // 用默认 semver 制造假红。这也是 v0.11.1 枚举式范围的根因。
+      const hostSatisfies = (version: string, range: string) => semver.satisfies(version, range, { includePrerelease: true })
+      check('engines.dsh admits the real host version', hostSatisfies(hostVersion, enginesRange), { hostVersion, enginesRange })
       const devDeps = manifest.devDependencies ?? {}
       for (const [name, range] of Object.entries(manifest.peerDependencies ?? {})) {
         if (!name.startsWith('@deepseek-ai/dsh-')) continue
@@ -376,7 +396,7 @@ function main() {
         const pkgJsonPath = join(process.cwd(), 'runtime', name.replace('@deepseek-ai/', ''), 'package.json')
         if (!existsSync(pkgJsonPath)) continue
         const installed = String(JSON.parse(readFileSync(pkgJsonPath, 'utf8')).version ?? '')
-        check(`${name}: host-installed ${installed} satisfies the declared range`, semver.satisfies(installed, String(range)), {
+        check(`${name}: host-installed ${installed} satisfies the declared range`, hostSatisfies(installed, String(range)), {
           installed,
           range: String(range),
         })

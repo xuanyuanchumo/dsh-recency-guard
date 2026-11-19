@@ -167,8 +167,9 @@
 | **写动作审计行**（recover/restore/reenable/archive 各一条 `kind:note` + 结构化 `audit{actor,action,justification}`） | journal 尾部多审计行；读动作零噪声 | 兼容（复用 note，未新增 kind ⇒ 事件流消费链无需改） |
 | 动作路由 `logError` 桥（子 fiber 的注册失败进宿主日志采集面） | 运维可见性提升 | 兼容 |
 | `cordis` peer `~4.0.5` → `>=4.0.5 <5.0.0` | **修阻断级缺陷**：宿主实为 4.1.0，旧范围被兼容闸门整体拒绝（桌面端 `link:` 不走闸门所以一直没暴露） | 必要修复 |
+| `engines.dsh` + 6 个 `@deepseek-ai/dsh-*` peers：枚举分支+上限 → 开放式下限（cycle-20） | 宿主用 `semver.satisfies(v, range, {includePrerelease:true})`（app-boot 实测）已放行预发布，枚举分支的历史根因消失；开放下限让 0.3+/未来 rc 都能装，运行时以 fail-soft 兜底（service API 缺失落 degraded note + 返回空，守护不崩） | 行为变更（放宽安装门槛；非 dsh 版本线 cordis/schemastery 不动） |
 | devDependencies 对齐装机代际 0.2.2-rc.1 | 测试跑的代际 == 装机的代际（INC-2026-11-08-01 深层形态） | 内部 |
-| 新增 `dsh.compatibility.dshReleases` 逐发布线声明 | 市场索引/兼容闸门可逐版本判定，而不是只看 engines 区间 | 兼容 |
+| `dsh.compatibility.dshReleases` 逐发布线声明（v0.20）→ 开放式下限声明（cycle-20） | 从逐版本枚举收敛为单条 `0.2.1-rc.5+` + `policy: open-ended`；官方安装器只读 `engines.dsh`，此字段仅供市场索引/面板兼容卡展示，不参与任何关闭决策 | 兼容（展示字段，判据隔离） |
 | 图谱：k 跳邻域聚焦（1/2/闭包三档）、小地图 Overview、边宽=连接度对数刻度、方向键二维导航 | 新增交互与档位；「只看关联」缺省从闭包改为 **1 跳** | 行为变更（闭包在连通图上等于不过滤，是缺陷修复而非回归） |
 | 小地图几何独立成 `minimap-model.ts` | 无对外影响（内部拆分，避免复杂度越预算与循环依赖） | 兼容 |
 

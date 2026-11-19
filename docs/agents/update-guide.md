@@ -50,7 +50,10 @@ ANIC eval-runner 以版本变化作为评估缓存失效信号之一，版本没
 1. **先读崩溃日志**（`%APPDATA%\@deepseek-ai\dsh-desktop\logs\crash-*.log`），
    找 `fatal load failure` 的栈 —— 它直接指向是哪个插件、哪一行。
 2. **核对宿主运行时版本**：`strings app.asar | grep '"@deepseek-ai/dsh-tools"'`，
-   与 `engines.dsh` / peer 范围逐条对照（预发布版本必须显式分支）。
+   与 `engines.dsh` / peer 范围对照。cycle-20 起范围为开放式下限
+   （`>=0.2.1-rc.5` / `>=0.2.2-rc.1`），不再需要为每个预发布分支加枚举行；
+   宿主用 `includePrerelease:true` 放行预发布。若装不上，优先查是否低于下限，
+   而不是版本线没枚举。
 3. **止血**：插件管理器禁用崩溃嫌疑插件（`plugin_manager set_plugin`），
    并确认 profile `dsh.profile.bundles` 里本插件仍在（被闸门移除时手动补回）。
 4. **修代码**（本次三类缺陷：预发布范围、boot 抛出、失效写锁）。

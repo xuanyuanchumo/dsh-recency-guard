@@ -761,10 +761,55 @@ class Guard {
     return hazardShapeFromJournal(this.store.readJournalSync(1000))
   }
 
+  /**
+   * 宿主 service API 的 fail-soft 包装（cycle-20：开放式版本兼容的运行时兜底）。
+   *
+   * ## 为什么需要它
+   *
+   engines.dsh 已改为开放式下限（未来宿主都能装），代价是可能遇到 API 签名
+   * 变化/服务半初始化的宿主。`pm.listBundles()` / `pm.listPlugins()` 是启动与
+   * 守护决策的关键输入 —— 一旦它们抛错且未被捕获，异常会冒泡到 boot 路径，
+   * 让整个守护 fiber 失效（比「这一轮没读到数据」严重得多）。
+   *
+   * ## 降级语义（诚实，不是假装）
+   *
+   * 捕获异常 → 落一条 journal note（机器可读 `degraded`）+ logger.warn → 返回空。
+   * 返回空会让本轮「以为没有可管插件」，但守护进程仍在、下轮还能恢复 ——
+   * 这比插件整体崩掉、崩溃循环彻底失去保护要好。note 让降级可复核
+   * （CLAUDE.md：「兜底不能只写日志」）。
+   */
+  private async safeListBundles(): Promise<BundleLike[]> {
+    try {
+      return await this.pm.listBundles()
+    } catch (err) {
+      this.noteServiceDegradation('listBundles', err)
+      return []
+    }
+  }
+
+  private async safeListPlugins(): Promise<PluginRow[]> {
+    try {
+      return await this.pm.listPlugins()
+    } catch (err) {
+      this.noteServiceDegradation('listPlugins', err)
+      return []
+    }
+  }
+
+  private noteServiceDegradation(api: string, err: unknown): void {
+    const detail = `[recency-guard] 宿主服务 ${api} 不可用（版本兼容降级）：${describeError(err)}`
+    this.ctx.logger?.warn?.(detail)
+    try {
+      this.store.appendSync({ kind: 'note', detail, degraded: true })
+    } catch {
+      // journal 写入本身失败时不能再抛 —— 降级路径的最后一道防线。
+    }
+  }
+
   /** Installed bundle -> version map, used for update detection. */
   private async versionMap(): Promise<Record<string, string>> {
     const out: Record<string, string> = {}
-    for (const b of await this.pm.listBundles()) {
+    for (const b of await this.safeListBundles()) {
       if (b.installed !== false && b.version) out[b.name] = b.version
     }
     return out
@@ -809,7 +854,7 @@ class Guard {
 
   /** 官方实验插件观测 —— 实现见 official-observe.ts（index.ts 只做编排）。 */
   private async observeOfficialExperimental(): Promise<void> {
-    const bundles = await this.pm.listBundles()
+    const bundles = await this.safeListBundles()
     await observeOfficialExperimental(bundles, this.store, {
       versionedBackups: this.config.versionedBackups,
       backupRetain: this.config.backupRetain,
@@ -890,7 +935,7 @@ class Guard {
    * boot, which of them actually stay off.
    */
   async rankedSuspects(): Promise<RecencyEntry[]> {
-    const bundles = await this.pm.listBundles()
+    const bundles = await this.safeListBundles()
     let suspects = suspectBundles(bundles)
     if (!this.config.includeExperimental) {
       suspects = suspects.filter((b) => !isExperimentalName(b.name))
@@ -944,7 +989,7 @@ class Guard {
    */
   private async suspectRows(targets: RecencyEntry[]): Promise<PluginRow[]> {
     const wanted = new Set(targets.map((t) => t.bundle))
-    const rows = await this.pm.listPlugins()
+    const rows = await this.safeListPlugins()
     return rows.filter((r) => wanted.has(r.moduleName) && r.enabled && r.readOnlyReason === undefined)
   }
 

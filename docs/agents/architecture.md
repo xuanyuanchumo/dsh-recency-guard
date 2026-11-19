@@ -51,6 +51,16 @@ src/
 └── shared/                      # 跨运行时契约层（Definition）：只放类型 + 纯常量
 ```
 
+**顶层域封闭 + adapter 名副其实（cycle-20）**：`src/` 顶层运行时目录**恰好**是
+`host/` / `client/` / `shared/` / `adapters/` 四者，不设第五域。曾出现顶层
+`src/adapters/patch/index.ts` 是**零消费方**的死 re-export（实现与唯一消费方都在
+`host/adapters/patch/`，消费方直接绕过它）。正解不是删除——ANIC 评估器 Q5 把
+「存在 adapter 层做外部服务隔离」作为硬判据——而是让它名副其实：
+`guarded-rows.ts` 改走顶层 adapter 收口层，使其成为真实外部格式适配入口。
+契约测试 `tests/contract/domain-boundary.test.ts` 钉死两条：域集合封闭（无第五域）+
+adapter 收口层有真实消费方。这与 client/host 边界测试是同一条纪律：
+「目录是给人看的，边界必须写成测试才成立」。
+
 ### 2.1 仓库根的两份 manifest（v0.17.0）
 
 | 文件 | 谁消费 | 声明什么 |

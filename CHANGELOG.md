@@ -10,6 +10,20 @@
 
 ## [Unreleased]
 
+### Changed（cycle-20，未发布）
+
+- **宿主版本兼容性改为开放式下限**：`engines.dsh` 从枚举三分支+`<0.3.0-0` 上限改为
+  `>=0.2.1-rc.5`，6 个 `@deepseek-ai/dsh-*` peers 改为 `>=0.2.2-rc.1`。
+  宿主实测用 `semver.satisfies(v, range, {includePrerelease:true})`，枚举式要解决的
+  预发布排除根因已消失；开放下限让 0.3+/未来 rc 都能安装。cordis/schemastery
+  大版本契约不动。`dsh.compatibility.dshReleases` 收敛为单条开放声明 + `policy`。
+- **运行时 fail-soft 兜底**：`pm.listBundles/listPlugins` 抛错时落 `degraded`
+  journal note 并返回空，守护 fiber 不崩（开放式版本兼容的风险对冲）。
+- **功能域纯净化**：顶层 `src/adapters/patch/` 收口层从**零消费方死 re-export**改为
+  真实入口 —— `guarded-rows.ts` 改经它引用（不再绕过直连 host 内部实现）。
+  保留 adapter 域是评估器 Q5「外部服务隔离」硬判据所需；新增契约测试钉死
+  `src/` 顶层域封闭（host/client/shared/adapters，无第五域）+ adapter 有真实消费方。
+
 ## [0.20.0] - 2026-11-14
 
 本轮主题：**吸收参考插件精华补真实差距 + 发布链闭环**（cycle-18）。

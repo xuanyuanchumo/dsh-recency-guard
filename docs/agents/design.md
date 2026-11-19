@@ -372,6 +372,17 @@ js-yaml 报 `bad indentation of a mapping entry (185:9)`。注意失败的不是
 - 验证：`npx @deepseek-ai/dsh@0.2.2-rc.1 plugin add file:...` 干净沙箱
   （sb-rg-v0111）安装成功 + 启动后 journal 有 `dsh 启动` 与 install 0.11.1。
 
+**cycle-20 后续演进（开放式范围）**：上述枚举式范围是当时的正确修法，但有两个
+新代价：① 每个新发布线都要加一行；② 上限 `<0.3.0-0` 让未来宿主直接装不上
+（用户明确要求「不限版本都能安装」）。真机取证发现宿主兼容判定已用
+`semver.satisfies(v, range, { includePrerelease: true })`（app-boot `lib/index.js:1095`），
+枚举式要解决的「预发布被静默排除」根因已不存在。因此改为开放式下限
+`engines.dsh: >=0.2.1-rc.5` + 6 个 dsh peers `>=0.2.2-rc.1`，放行所有未来版本。
+风险对冲：运行时 fail-soft —— `pm.listBundles/listPlugins` 等宿主 API 缺失/抛错时
+落 `degraded` journal note 并返回空，守护 fiber 不崩（比「插件整体失效、崩溃循环
+失去保护」好）。契约测试改钉「放行未来版本 0.3.0/1.0.0/future-rc」+「保留下限」，
+真机见证断言改用与宿主一致的 `includePrerelease:true`。
+
 ### 12.2 启动绝不抛出（index.ts Guard.boot）
 
 - 事故：崩溃遗留的 0 字节 `state.json.lock` 让 `bootInner` 的 `updateState`
@@ -752,7 +763,7 @@ v0.16.0 开工时的现场：
 | `contributes.x-tool-namespaces` | `TOOL_SURFACE.name = 'recency_guard'` |
 | `contributes.x-components` | `client/index.ts` 的 `PANEL_ID = 'recency-guard'` 与 `main` / `sidebar.panellist` 两个 inject |
 | `contributes.x-routes` | `ROUTE_PATHS` / `ROUTE_SURFACE` 的 9 条路径与暴露名 |
-| `compat.hosts` | `package.json` 的 `dsh.compatibility.dshReleases` 三个发布线 |
+| `compat.hosts` | `package.json` 的 `dsh.compatibility.dshReleases` 开放式下限（`0.2.1-rc.5+` + `policy:open-ended`；cycle-20 从三个枚举发布线收敛） |
 
 **刻意不写**：`platforms` / `targets`（`package.json` 没有声明平台矩阵，写了就是编）、
 `artifact`（尚未发布到市场产物）、`commands`（没有宿主命令面）、`panels`（schema 明确 maxItems: 0，

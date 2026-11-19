@@ -1,19 +1,5 @@
 [
   {
-    "timestamp": "2026-11-10T06:30:10.002Z",
-    "totalScore": 2026,
-    "avgScore": 34.93103448275862,
-    "fileCount": 58,
-    "overBudgetCount": 1
-  },
-  {
-    "timestamp": "2026-11-10T06:31:41.192Z",
-    "totalScore": 2026,
-    "avgScore": 34.93103448275862,
-    "fileCount": 58,
-    "overBudgetCount": 1
-  },
-  {
     "timestamp": "2026-11-10T06:33:12.107Z",
     "totalScore": 2029,
     "avgScore": 34.389830508474574,
@@ -346,6 +332,20 @@
     "timestamp": "2026-11-19T09:28:55.897Z",
     "totalScore": 3005,
     "avgScore": 33.02197802197802,
+    "fileCount": 91,
+    "overBudgetCount": 0
+  },
+  {
+    "timestamp": "2026-11-19T09:54:26.393Z",
+    "totalScore": 3008,
+    "avgScore": 33.05494505494506,
+    "fileCount": 91,
+    "overBudgetCount": 0
+  },
+  {
+    "timestamp": "2026-11-19T09:59:30.256Z",
+    "totalScore": 3008,
+    "avgScore": 33.05494505494506,
     "fileCount": 91,
     "overBudgetCount": 0
   }

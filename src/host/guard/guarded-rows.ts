@@ -1,6 +1,8 @@
 import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { readPatchRows, readPatchRowsFromText, guardedRowText, validatePatchText, ensurePatchBackup } from '../adapters/patch/patch.ts'
+// cycle-20：经顶层 adapter 收口层引用（而非绕过它直连 host 内部实现）——
+// 让 adapter 域成为真实的外部格式适配入口，而不是零消费方的死 re-export。
+import { readPatchRows, readPatchRowsFromText, guardedRowText, validatePatchText, ensurePatchBackup } from '../../adapters/patch/index.ts'
 import { guardExpression } from './decision.ts'
 import { isOfficial, isExperimentalName } from '../risk/recency.ts'
 import { readDeclaredDependencies } from '../observe/observations.ts'
