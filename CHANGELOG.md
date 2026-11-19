@@ -10,6 +10,18 @@
 
 ## [Unreleased]
 
+### Changed（cycle-21，未发布）
+
+- **拆分巨型 `src/index.ts`（2101 → 449 行，零行为变更）**：`class Guard` 按功能域拆成
+  单链继承，方法体逐字搬迁（仅 `private → protected` 让上层经 `this` 访问）：
+  `guard-state`（字段/构造/生命周期/注册面集合）→ `recency-facts`（嫌疑排名/冲突/崩溃历史的
+  同步+异步变体）→ `surface/guard-views`（只读投影：panelSnapshot/status/graphData 等）
+  → `lifecycle-actions`（boot/崩溃决策/恢复/隔离/归档/重载动作）→ `index.ts` 空壳 Guard。
+  Loader 四件套（name/inject/Config/apply）按 dsh 规范留在包根（`package-surface.zh.md` +
+  postmortem 0001：多导出会丢 inject），导出面仍只有四件套（契约测试逐名核对）。
+  继承链单向无环；崩溃同步路径（publishDecisionOnCrash 闭包）未引入 await。
+  验证：tsc/lint/build 零错、98/98 测试全绿。
+
 ### Changed（cycle-20，未发布）
 
 - **宿主版本兼容性改为开放式下限**：`engines.dsh` 从枚举三分支+`<0.3.0-0` 上限改为

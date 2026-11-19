@@ -35,10 +35,15 @@ src/
 │   │                            #   + 确定性冲突（conflict-*）、贪心隔离（quarantine-plan）、
 │   │                            #     决策组装（crash-decision）、启动编排（boot-orchestration）、
 │   │                            #     状态对账（state-reconcile）
+│   │                            #   + Guard 继承链（cycle-21，从 index.ts 按功能域拆出）：
+│   │                            #     guard-state（字段/构造/生命周期）→ recency-facts（嫌疑/冲突/崩溃历史事实）
+│   │                            #     → [surface/guard-views（只读投影）] → lifecycle-actions（启动/恢复/维护动作）
+│   │                            #     → index.ts 的空壳 Guard（Loader 四件套留包根）
 │   ├── observe/                 #   观测与数学模型：指标、生存分析、控制带、预防性预警、转移矩阵、共现
 │   ├── risk/                    #   风险与归因：新近性、贝叶斯并行读数、误伤校准
 │   ├── capability/              #   能力模型与图谱（产出方；v0.20：节点带 domain 域段）
 │   └── surface/                 #   对外面：工具注册/分派/渲染、路由、状态投影、面板快照、预防性投影
+│                                #     + guard-views（cycle-21：Guard 继承链的只读投影层，视图域归 surface）
 ├── client/                      # 只在浏览器运行（禁止 node:*，禁止 import host）
 │   ├── panel/                   #   面板：容器、卡片、洞察、投影、可空视图、错误边界、自适应轮询
 │   │                            #     + 在途世代守卫（epoch-guard，v0.19）

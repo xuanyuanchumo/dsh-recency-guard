@@ -169,8 +169,20 @@
       "from": "RUNNING",
       "to": "PASSED",
       "at": "2026-11-19T10:00:19.861Z"
+    },
+    {
+      "trigger": "run",
+      "from": "PASSED",
+      "to": "RUNNING",
+      "at": "2026-11-19T10:47:15.762Z"
+    },
+    {
+      "trigger": "all-pass",
+      "from": "RUNNING",
+      "to": "PASSED",
+      "at": "2026-11-19T10:47:15.762Z"
     }
   ],
-  "updatedAt": "2026-11-19T10:00:19.861Z",
+  "updatedAt": "2026-11-19T10:47:15.762Z",
   "ledgerHead": null
 }

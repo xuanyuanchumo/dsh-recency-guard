@@ -133,8 +133,14 @@
       "from": "plan",
       "to": "maintain",
       "at": "2026-11-19T10:00:57.496Z"
+    },
+    {
+      "trigger": "jump:plan:maintain",
+      "from": "plan",
+      "to": "maintain",
+      "at": "2026-11-19T10:47:22.719Z"
     }
   ],
-  "updatedAt": "2026-11-19T10:00:57.496Z",
+  "updatedAt": "2026-11-19T10:47:22.719Z",
   "ledgerHead": null
 }

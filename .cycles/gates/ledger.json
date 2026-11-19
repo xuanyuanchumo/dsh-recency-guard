@@ -989,7 +989,43 @@
       "timestamp": "2026-11-19T10:00:19.844Z",
       "previousHash": "929c6f17e49e823e9803b16afee9fdc400f637bc3e68b23cd62fc41ace90c054",
       "hash": "3628bccb6a598e7d7c3b393ca8135496a9cbbf5e6678b679500c65d4b785b06b"
+    },
+    {
+      "gate": "G0",
+      "gateName": "评估收敛门",
+      "result": "PASS",
+      "detail": "Evaluation report found in cycle-21 (16 dimension rows) [Q1:PASS,Q5:PASS]",
+      "timestamp": "2026-11-19T10:47:14.583Z",
+      "previousHash": "3628bccb6a598e7d7c3b393ca8135496a9cbbf5e6678b679500c65d4b785b06b",
+      "hash": "9dfba7260248e967be73c7c09bb4e36c035f0d9f104f147330ff3569534d8240"
+    },
+    {
+      "gate": "G1",
+      "gateName": "任务收敛门",
+      "result": "PASS",
+      "detail": "All 5 tasks completed §cycle-21 [Q7:PASS]",
+      "timestamp": "2026-11-19T10:47:14.600Z",
+      "previousHash": "9dfba7260248e967be73c7c09bb4e36c035f0d9f104f147330ff3569534d8240",
+      "hash": "bf5f3b64a63fb631eb3e9f3f6c3dc6770cf86010380e7f1c793701dd1e2c1c6c"
+    },
+    {
+      "gate": "G2",
+      "gateName": "测试收敛门",
+      "result": "PASS",
+      "detail": "Zero failures, zero errors (测试报告.md) §cycle-21 [Q2:PASS]",
+      "timestamp": "2026-11-19T10:47:14.613Z",
+      "previousHash": "bf5f3b64a63fb631eb3e9f3f6c3dc6770cf86010380e7f1c793701dd1e2c1c6c",
+      "hash": "0a28fc9be67d76141872b95bc22fb533e32a99ce6c8aebb3bead73698027081c"
+    },
+    {
+      "gate": "G3",
+      "gateName": "构建收敛门",
+      "result": "PASS",
+      "detail": "Build passed: npm run build §cycle-21 [dist=713eba5b] [Q3:PASS,Q4:PASS]",
+      "timestamp": "2026-11-19T10:47:15.746Z",
+      "previousHash": "0a28fc9be67d76141872b95bc22fb533e32a99ce6c8aebb3bead73698027081c",
+      "hash": "ce25206daa25daf20e7ff3f9d1b3ba0277353a040e39223281bc7249cb55f351"
     }
   ],
-  "chainHead": "3628bccb6a598e7d7c3b393ca8135496a9cbbf5e6678b679500c65d4b785b06b"
+  "chainHead": "ce25206daa25daf20e7ff3f9d1b3ba0277353a040e39223281bc7249cb55f351"
 }
