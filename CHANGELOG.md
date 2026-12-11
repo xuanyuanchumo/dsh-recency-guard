@@ -10,6 +10,17 @@
 
 ## [Unreleased]
 
+### Changed（cycle-22，未发布）
+
+- **client 侧大文件拆分（零行为变更，拆实现留桶）**：
+  - `PanelCards.tsx`（1159 → 21 行）：卡片按组拆到 `panel-cards-{format,core,risk,decisions,calibration}.tsx`，
+    原文件保留纯 re-export 桶，GuardPanel 等消费方零改动。
+  - `panel-model.ts`（901 → 12 行）：投影函数按功能域拆到 `panel-{format,stage,metrics,decisions,partition}.ts`，
+    原文件保留纯 re-export 桶，测试桶 `panel-model-export.ts` 与各卡片零改动。
+- **client 侧静态源码扫描测试更新**：两个读源文件文本的测试（panel-card-layout、preventive-card、
+  panel-snapshot-nullability）把文件定位指到拆分后的实现文件，断言语义不变。
+- 拆分后最大 client/panel 文件 779 行；client 边界（不 import host/node）由契约测试保持。
+
 ### Changed（cycle-21，未发布）
 
 - **拆分巨型 `src/index.ts`（2101 → 449 行，零行为变更）**：`class Guard` 按功能域拆成

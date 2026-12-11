@@ -46,6 +46,9 @@ src/
 │                                #     + guard-views（cycle-21：Guard 继承链的只读投影层，视图域归 surface）
 ├── client/                      # 只在浏览器运行（禁止 node:*，禁止 import host）
 │   ├── panel/                   #   面板：容器、卡片、洞察、投影、可空视图、错误边界、自适应轮询
+│   │                            #     （cycle-22：PanelCards 拆为 panel-cards-{format,core,risk,decisions,calibration}；
+│   │                            #       panel-model 拆为 panel-{format,stage,metrics,decisions,partition}，
+│   │                            #       原文件留纯 re-export 桶，消费方零改动）
 │   │                            #     + 在途世代守卫（epoch-guard，v0.19）
 │   ├── graph/                   #   图谱：渲染、模型、分析、小地图、视口、交互/布局/调色
 │   │                            #     （v0.20：功能域第四过滤维度 hiddenDomains + 域图例）

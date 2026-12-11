@@ -18,6 +18,14 @@ const here = dirname(fileURLToPath(import.meta.url))
 const root = join(here, '..', '..')
 const styles = readFileSync(join(root, 'src/client/styles.ts'), 'utf8')
 const cards = readFileSync(join(root, 'src/client/panel/PanelCards.tsx'), 'utf8')
+// cycle-22 拆分后卡片实现分散在 panel-cards-*.tsx（PanelCards.tsx 只剩 re-export 桶）。
+const cardSources = [
+  cards,
+  readFileSync(join(root, 'src/client/panel/panel-cards-core.tsx'), 'utf8'),
+  readFileSync(join(root, 'src/client/panel/panel-cards-risk.tsx'), 'utf8'),
+  readFileSync(join(root, 'src/client/panel/panel-cards-decisions.tsx'), 'utf8'),
+  readFileSync(join(root, 'src/client/panel/panel-cards-calibration.tsx'), 'utf8'),
+].join('\n')
 
 let failures = 0
 function check(name: string, cond: boolean, detail?: unknown): void {
@@ -53,7 +61,7 @@ check('右侧操作按钮不参与收缩（flex:0 0 auto）', /flex:\s*0 0 auto/
 console.log('\n[标题元素携带可读全称]')
 check(
   '标题 span 带 title 属性（省略时仍可读到全称）',
-  /<span className="rg-card-title" title=\{title\}>/.test(cards),
+  /<span className="rg-card-title" title=\{title\}>/.test(cardSources),
 )
 
 console.log('\n[数据流四步可读]')
@@ -64,7 +72,8 @@ check('仍保留 max-height 兜底（超出时可滚动）', /max-height:/.test(
 check(
   '数据流仍是 4 步（journal → events → flow → render），第 4 步必须有可读出口',
   ['journal', 'events', 'flow', 'render'].every((key) =>
-    readFileSync(join(root, 'src/client/panel/panel-model.ts'), 'utf8').includes(`key: '${key}'`),
+    // cycle-22 拆分后实现在 panel-metrics.ts（panel-model.ts 只剩 re-export 桶）。
+    readFileSync(join(root, 'src/client/panel/panel-metrics.ts'), 'utf8').includes(`key: '${key}'`),
   ),
 )
 

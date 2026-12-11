@@ -39,6 +39,8 @@ function check(name: string, cond: boolean, detail?: unknown): void {
 const partitionSource = read('src/host/surface/partition-snapshot.ts')
 const viewSource = read('src/client/panel/snapshot-view.ts')
 const panelModelSource = read('src/client/panel/panel-model.ts')
+// cycle-22 拆分后 metricRows 实现在 panel-metrics.ts（panel-model.ts 只剩 re-export 桶）。
+const metricsSource = read('src/client/panel/panel-metrics.ts')
 const metricSource = read('src/host/core/metric.ts')
 
 console.log('\n[宿主真实产出：会发 null 的字段集]')
@@ -60,7 +62,7 @@ for (const key of nullFields) {
 
 console.log('\n[Metric<T>.value 可空 —— 子字段同一条纪律]')
 check('宿主 Metric 的 value 声明为 T | null', /value: T \| null/.test(metricSource))
-check('客户端 metricRows 的 push 接收 T | null', /value: T \| null/.test(panelModelSource))
+check('客户端 metricRows 的 push 接收 T | null', /value: T \| null/.test(metricsSource))
 check('客户端不再用 as 断言绕过指标类型检查', !panelModelSource.includes('metric.value as never'))
 
 console.log('\n[视图层只做类型 import（不把 client bundle 绑到 host 运行时）]')
