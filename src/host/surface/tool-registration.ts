@@ -82,7 +82,8 @@ const TOOL_DESCRIPTION =
   '插件崩溃恢复守护：记录第三方/实验性插件的安装、更新日期与配置备份；崩溃后按“最近更新”自动关闭嫌疑插件（先关最近 1 个，仍崩溃则关最近 2 个），稳定后自动恢复需要的配置。' +
   'action=status 查看崩溃状态、嫌疑排名与自动关闭列表；action=history 查看安装更新日志；action=recover 立即按最近更新执行一次恢复关闭；' +
   'action=restore 重新启用被自动关闭的非嫌疑插件；action=reenable 手动重新启用某个插件；action=backups 列出配置备份；' +
-  'action=archive 归档当前产物并重置（按最新事实重新开始）；action=archives 列出历史归档。'
+  'action=archive 归档当前产物并重置（按最新事实重新开始）；action=archives 列出历史归档；' +
+  'action=reload 重新加载本插件产物（force=true 跳过「产物已过期/实例已最新」两类拒绝，仅供测试）。'
 
 /**
  * 构造并注册守护工具。
@@ -142,6 +143,9 @@ export function registerGuardTool(tools: ToolRegistrar, deps: ToolDispatchDeps):
         bundle: asString(args.bundle),
         limit: asNumber(args.limit),
         reason: asString(args.reason),
+        // force 必须在 execute 层透传：schema 声明了但 execute 丢掉时，
+        // reload 永远走保守拒绝分支（TD 修复前实测）。
+        force: args.force === true,
       })
     },
   }

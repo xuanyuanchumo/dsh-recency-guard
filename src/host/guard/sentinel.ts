@@ -1,5 +1,6 @@
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, renameSync, unlinkSync } from 'node:fs'
 import { join } from 'node:path'
+import { writeFileAtomicSync } from '../core/atomic-sync.ts'
 
 /**
  * Process-level crash sentinel.
@@ -43,7 +44,24 @@ export function readSentinel(partitionDir: string): CrashSentinel | null {
   try {
     const path = sentinelPath(partitionDir)
     if (!existsSync(path)) return null
-    return JSON.parse(readFileSync(path, 'utf8')) as CrashSentinel
+    const parsed: unknown = JSON.parse(readFileSync(path, 'utf8'))
+    // 哨兵同样是磁盘输入（可能被手改成 `{}` 或 `null`）。旧实现直接 cast，
+    // 下游会把 `exitCode: undefined` 写进 journal、把 `pid: undefined` 当
+    // 归因锚点。形状不完整按「没有可解释的崩溃记录」处理，宁缺勿假。
+    if (
+      typeof parsed !== 'object' ||
+      parsed === null ||
+      typeof (parsed as { exitCode?: unknown }).exitCode !== 'number' ||
+      typeof (parsed as { at?: unknown }).at !== 'string' ||
+      typeof (parsed as { pid?: unknown }).pid !== 'number'
+    ) {
+      return null
+    }
+    const sentinel = parsed as CrashSentinel
+    // 时间戳只要求「存在且非空」：不可解析的 at 仍携带 exitCode/pid 两条
+    // 崩溃证据；观测层会把它标成 crashTimeReliable:false，丢弃反而少一条事实。
+    if (sentinel.at.length === 0 || !Number.isInteger(sentinel.pid)) return null
+    return sentinel
   } catch {
     return null
   }
@@ -53,7 +71,15 @@ export function readSentinel(partitionDir: string): CrashSentinel | null {
 export function clearSentinel(partitionDir: string): void {
   try {
     const path = sentinelPath(partitionDir)
-    if (existsSync(path)) renameSync(path, `${path}.consumed`)
+    if (!existsSync(path)) return
+    try {
+      renameSync(path, `${path}.consumed`)
+    } catch {
+      // `.consumed` 可能是上一次崩溃留下的目录/只读文件，或 Windows 上
+      // rename 目标已存在。留着哨兵会让下一次启动再次把它记成一次崩溃
+      // （重复计数）；这里退回 unlink，宁可少一份事后样本也不制造假崩溃。
+      unlinkSync(path)
+    }
   } catch {
     /* best effort */
   }
@@ -93,9 +119,12 @@ export function pidAlive(pid: number): boolean {
  */
 export function writeSentinel(partitionDir: string, exitCode: number): void {
   try {
-    const dir = partitionDir
-    if (!existsSync(dir)) mkdirSync(dir, { recursive: true })
-    writeFileSync(join(dir, SENTINEL_NAME), JSON.stringify({ exitCode, at: new Date().toISOString(), pid: process.pid }), 'utf8')
+    if (!existsSync(partitionDir)) mkdirSync(partitionDir, { recursive: true })
+    const path = join(partitionDir, SENTINEL_NAME)
+    // v0.20.2：与 state/decision 共用同一个同步原子写（唯一临时名 + fsync）。
+    // 旧实现的固定 `crashed.tmp` 在同一 profile 上有第二个实例退出时会互踩；
+    // 且没有 fsync，断电后 rename 过去的目标可能是空文件。
+    writeFileAtomicSync(path, JSON.stringify({ exitCode, at: new Date().toISOString(), pid: process.pid }))
   } catch {
     /* best effort: without the sentinel the next boot simply starts fresh */
   }

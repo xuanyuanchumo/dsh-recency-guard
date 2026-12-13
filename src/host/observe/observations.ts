@@ -35,8 +35,21 @@ export interface RiskInput {
 /**
  * 从日志推导启动观测序列。
  *
- * 一次启动 = 一条 `note`（"dsh 启动 pid=…"）；其后若出现 `crash-detected`，
- * 则该次启动以崩溃告终。
+ * 一次启动 = 一条 `note`（"dsh 启动 pid=…"）；崩溃记录归属于**哪一次**启动，
+ * 按以下顺序判定（v0.20.1 修「按下一条启动归因」的真机缺陷）：
+ *
+ * 1. `crash-detected.pid`（v0.20.1 起写入）——精确匹配启动 pid；
+ * 2. `crash-detected.at`（哨兵记录的崩溃时刻）——匹配该时刻之前最近一次启动；
+ * 3. detail 里的 `启动于 <ISO>`（异常终止记录）——按启动时刻精确匹配；
+ * 4. 兜底：事件时刻之前最近一次启动（退出处理器当场写的崩溃记录，
+ *    `t` 就是崩溃时刻，最近一次启动正是本次崩溃的启动）。
+ *
+ * 为什么不能只看「当前 note」：下一条启动的 note 先写、随后才写
+ * 「上次运行以退出码 N 结束」的检测记录；按当前指针归因会把**新启动**
+ * 标成崩溃，crashPressure / 恢复耗时全部偏移一轮。
+ *
+ * 同一次崩溃可能留下两条 `crash-detected`（退出时一条、下次启动一条）：
+ * 归因到同一个 Observation 时只记一次，可靠时刻优先于检测时刻。
  *
  * 已知边界：`crash-detected` 出现在任何 `note` 之前时被忽略（没有对应的
  * 启动事实，凭空造一次观测会让 crashRate 的分母说谎）。journal 被截断
@@ -45,17 +58,138 @@ export interface RiskInput {
  */
 export function deriveObservations(events: readonly JournalRecord[]): Observation[] {
   const observations: Observation[] = []
-  let current: Observation | null = null
+  /** pid → 该 pid 的多次启动。PID 会被操作系统复用，不能只留第一条。 */
+  const byPid = new Map<number, Observation[]>()
+  const parsePid = (detail: string): number | undefined => {
+    const match = /pid=(\d+)/.exec(detail)
+    if (match === null) return undefined
+    const pid = Number(match[1])
+    return Number.isSafeInteger(pid) ? pid : undefined
+  }
+  /** 从异常终止 detail 里解析「启动于 <ISO>（约…）」中的启动时刻。 */
+  const parseStartedAt = (detail: string): number => {
+    const match = /启动于\s+([^\s（(，,]+)/.exec(detail)
+    if (match === null) return Number.NaN
+    return Date.parse(match[1])
+  }
+  /** 事件携带的崩溃时刻（哨兵 `at` 优先；否则退回写入时刻 t）。 */
+  const crashMoment = (event: JournalRecord): { iso: string; reliable: boolean } | null => {
+    const at = typeof event.at === 'string' ? Date.parse(event.at) : Number.NaN
+    if (Number.isFinite(at)) {
+      // 哨兵 `at` 是退出处理器写哨兵的时刻；带 exitCode 才算可复核的死亡时刻。
+      return { iso: new Date(at).toISOString(), reliable: typeof event.exitCode === 'number' }
+    }
+    const t = Date.parse(event.t)
+    if (!Number.isFinite(t)) return null
+    // 退出处理器当场写的事件：t 就是崩溃时刻；启动时补写的异常终止事件
+    // 没有 exitCode，t 是**下一次启动**的检测时刻，不可信。
+    return { iso: event.t, reliable: typeof event.exitCode === 'number' }
+  }
+  /** 找到一条崩溃记录对应的启动。返回 null = 无对应启动（不造假观测）。 */
+  const resolveLaunch = (event: JournalRecord): Observation | null => {
+    const crashAt = typeof event.at === 'string' ? Date.parse(event.at) : Date.parse(event.t)
+    // `startedAt` 是异常终止记录里最精确的锚点（启动时刻），优先于 pid：
+    // pid 会被操作系统复用，而启动时刻在同一次记录里是唯一的。
+    if (typeof event.startedAt === 'string') {
+      const started = Date.parse(event.startedAt)
+      if (Number.isFinite(started)) {
+        for (const obs of observations) {
+          if (Date.parse(obs.at) === started) return obs
+        }
+      }
+    }
+    const pid = typeof event.pid === 'number' ? event.pid : undefined
+    if (pid !== undefined) {
+      const candidates = byPid.get(pid)
+      if (candidates !== undefined && candidates.length > 0) {
+        // 同一 pid 多次启动：取崩溃时刻之前最晚的一次；时刻不可解析时取
+        // 最后一条（journal 顺序即时间顺序，rotated 合并已保证）。
+        let best: Observation | null = null
+        let bestAt = Number.NEGATIVE_INFINITY
+        for (const obs of candidates) {
+          const started = Date.parse(obs.at)
+          if (Number.isFinite(started) && Number.isFinite(crashAt) && started <= crashAt && started > bestAt) {
+            best = obs
+            bestAt = started
+          }
+        }
+        if (best !== null) return best
+        if (!Number.isFinite(crashAt)) return candidates[candidates.length - 1]
+      }
+    }
+    const at = typeof event.at === 'string' ? Date.parse(event.at) : Number.NaN
+    if (Number.isFinite(at)) {
+      let best: Observation | null = null
+      let bestAt = Number.NEGATIVE_INFINITY
+      for (const obs of observations) {
+        const started = Date.parse(obs.at)
+        if (Number.isFinite(started) && started <= at && started > bestAt) {
+          best = obs
+          bestAt = started
+        }
+      }
+      if (best !== null) return best
+    }
+    if (typeof event.detail === 'string') {
+      const started = parseStartedAt(event.detail)
+      if (Number.isFinite(started)) {
+        for (const obs of observations) {
+          if (Date.parse(obs.at) === started) return obs
+        }
+      }
+    }
+    const eventAt = Date.parse(event.t)
+    if (!Number.isFinite(eventAt)) return null
+    // 兜底：事件时刻之前最近一次启动（取最大时刻，不依赖 journal 数组顺序）。
+    let fallback: Observation | null = null
+    let fallbackAt = Number.NEGATIVE_INFINITY
+    for (const obs of observations) {
+      const started = Date.parse(obs.at)
+      if (Number.isFinite(started) && started <= eventAt && started > fallbackAt) {
+        fallback = obs
+        fallbackAt = started
+      }
+    }
+    return fallback
+  }
+
   for (const event of events) {
     if (event.kind === 'note' && typeof event.detail === 'string' && event.detail.startsWith('dsh 启动')) {
-      current = { at: event.t, crashed: false }
-      observations.push(current)
+      const pid = parsePid(event.detail)
+      const observation: Observation = { at: event.t, crashed: false, ...(pid === undefined ? {} : { pid }) }
+      observations.push(observation)
+      if (pid !== undefined) {
+        const list = byPid.get(pid)
+        if (list === undefined) byPid.set(pid, [observation])
+        else list.push(observation)
+      }
       continue
     }
-    if (event.kind === 'crash-detected' && current) {
-      current.crashed = true
-      current.detected = true
+    if (event.kind !== 'crash-detected') continue
+    const launch = resolveLaunch(event)
+    if (launch === null) continue
+    launch.crashed = true
+    launch.detected = true
+    const moment = crashMoment(event)
+    if (moment === null) continue
+    // 同一次崩溃的两条记录：可信时刻优先；后续的检测时刻不得覆盖它。
+    if (launch.crashedAt === undefined || (moment.reliable && launch.crashTimeReliable !== true)) {
+      launch.crashedAt = moment.iso
+      launch.crashTimeReliable = moment.reliable
     }
+  }
+
+  // 恢复耗时：崩溃 → 下一次启动，且下一轮启动**最终没有崩溃**。
+  // 下一轮若后来也崩了，本次就不是「恢复到稳定态」，不给样本（绝不补 0）。
+  for (let index = 0; index < observations.length; index += 1) {
+    const observation = observations[index]
+    if (!observation.crashed || observation.crashTimeReliable !== true || observation.crashedAt === undefined) continue
+    const next = observations[index + 1]
+    if (next === undefined || next.crashed) continue
+    const crashedAt = Date.parse(observation.crashedAt)
+    const restartedAt = Date.parse(next.at)
+    if (!Number.isFinite(crashedAt) || !Number.isFinite(restartedAt) || restartedAt < crashedAt) continue
+    observation.recoveryMs = restartedAt - crashedAt
   }
   return observations
 }
@@ -63,23 +197,28 @@ export function deriveObservations(events: readonly JournalRecord[]): Observatio
 /**
  * 从日志推导嫌疑插件的风险输入。
  *
- * 历史嫌疑次数 = 该插件被写入「关闭」记录的次数；观测次数 = 它在嫌疑
- * 名单里出现过的总次数（至少 1，避免除零）。
+ * 历史嫌疑次数 = 该插件被写入「关闭」记录的次数；观测次数 = journal 里
+ * 启动 note 的总数（`dsh 启动 pid=…`），是「这个 profile 被观察了多少轮」
+ * 的合理分母。**不是**每个插件各观察一次 —— 旧实现把分母恒设为 1，
+ * `suspectHits / observations` 退化成原始计数，几次命中就把频率项顶满，
+ * 与「历史频率是最弱信号」的模型假设相反。
  *
- * 「至少 1」是**分母保护**而不是数据补全：分母为 0 的比率在统计上不可
- * 判定，但这里的 `observations` 只是风险加权分的一项（不是对外指标），
- * 用 1 表示「本轮进入过嫌疑名单一次」，语义与 `recency.ts` 的排名一致。
+ * 分母至少为 1：journal 被截断到只剩崩溃/变更事件时没有启动 note，
+ * 用 1 表示「至少有一轮可归因」，避免除零；这是分母保护，不是伪造样本。
  */
 export function deriveRiskInputs(
   ranked: readonly RecencyEntry[],
   events: readonly JournalRecord[],
 ): RiskInput[] {
   const hits = new Map<string, number>()
-  const seen = new Map<string, number>()
   // 变更事件数（v0.13 方向①）：install/update 是「改动」，remove 不是 ——
   // 已移除的插件不在嫌疑面，把它算作"反复改动"会污染频率信号。
   const changes = new Map<string, number>()
+  let starts = 0
   for (const event of events) {
+    if (event.kind === 'note' && typeof event.detail === 'string' && event.detail.startsWith('dsh 启动')) {
+      starts += 1
+    }
     if (event.kind === 'disable' && typeof event.bundle === 'string') {
       hits.set(event.bundle, (hits.get(event.bundle) ?? 0) + 1)
     }
@@ -87,15 +226,13 @@ export function deriveRiskInputs(
       changes.set(event.bundle, (changes.get(event.bundle) ?? 0) + 1)
     }
   }
-  for (const entry of ranked) {
-    seen.set(entry.bundle, (seen.get(entry.bundle) ?? 0) + 1)
-  }
+  const observations = Math.max(1, starts)
   return ranked.map((entry) => ({
     bundle: entry.bundle,
     experimental: isExperimentalName(entry.bundle),
     lastChangeAt: entry.lastChangeAt,
     suspectHits: hits.get(entry.bundle) ?? 0,
-    observations: Math.max(1, seen.get(entry.bundle) ?? 1),
+    observations,
     changeCount: changes.get(entry.bundle) ?? 0,
   }))
 }

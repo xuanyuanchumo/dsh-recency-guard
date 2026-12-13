@@ -90,16 +90,42 @@ export function recordStartup(deps: StartupRecordDeps): StartupRecordResult {
     const sentinel = readSentinel(deps.store.partitionPath)
     result.crashed = sentinel !== null
     if (sentinel) {
-      deps.store.appendSync({
-        kind: 'crash-detected',
-        detail: `上次运行以退出码 ${sentinel.exitCode} 结束`,
-        exitCode: sentinel.exitCode,
-        at: sentinel.at,
-      })
+      // 幂等：上一轮若在「记完 crash-detected、还没清哨兵」之间又死了，
+      // 同一枚哨兵会在本轮再次出现。按 (at, pid, exitCode) 去重，避免
+      // journal 把同一次崩溃记成两次。
+      const recent = typeof deps.store.readJournalSync === 'function' ? deps.store.readJournalSync(100) : []
+      const already = recent.some(
+        (e) =>
+          e.kind === 'crash-detected' &&
+          e.at === sentinel.at &&
+          e.pid === sentinel.pid &&
+          e.exitCode === sentinel.exitCode,
+      )
+      if (!already) {
+        deps.store.appendSync({
+          kind: 'crash-detected',
+          detail: `上次运行以退出码 ${sentinel.exitCode} 结束`,
+          exitCode: sentinel.exitCode,
+          at: sentinel.at,
+          // v0.20.1：崩溃归因锚点（观测层按 pid 精确匹配被崩的那次启动）。
+          pid: sentinel.pid,
+        })
+      }
     }
 
     const current = bundleVersionsSync(deps.profileDir)
     const previous = deps.store.readSnapshotSync()
+    // 可选链：窄接口桩（旧测试/嵌入方）可能没有 corruptionReport；
+    // 缺省按「未损坏」处理，不能因为诊断面缺席把启动记录整段拖垮。
+    if (deps.store.corruptionReport?.().snapshot === true) {
+      // 快照读坏时 diff 的基线不可信：把所有 bundle 当新安装会污染 recency
+      // 排名（安装事件是排名的权威数据源）。跳过本轮 diff，只重建基线。
+      result.installs = 0
+      result.updates = 0
+      deps.store.writeSnapshotSync(current)
+      deps.recordStep('startup-record', true, '版本快照不可读，已保留 .corrupt 并重建基线（本轮不记安装/更新）')
+      return result
+    }
     const { install, update } = diffVersions(previous, current)
     result.installs = install.length
     result.updates = update.length

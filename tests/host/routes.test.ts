@@ -114,6 +114,18 @@ async function main() {
     await byPath.get(ROUTE_PATHS.archive)!(stubRequest('POST', ROUTE_PATHS.archive, ['{"reason":"测试"}']), res)
     check('POST archive 正常执行', res.status === 200 && res.body.includes('"ok":true'), res.body)
   }
+  {
+    // 坏请求体不能被当成「没带参数」而执行默认归档：这是破坏性动作。
+    const res = stubResponse()
+    await byPath.get(ROUTE_PATHS.archive)!(stubRequest('POST', ROUTE_PATHS.archive, ['{"reason":']), res)
+    check('截断的 JSON 请求体回 400，不执行归档', res.status === 400, { status: res.status, body: res.body })
+  }
+  {
+    const res = stubResponse()
+    const huge = `{"reason":"${'x'.repeat(70 * 1024)}"}`
+    await byPath.get(ROUTE_PATHS.archive)!(stubRequest('POST', ROUTE_PATHS.archive, [huge]), res)
+    check('超过 64 KiB 的请求体回 400，不执行归档', res.status === 400, { status: res.status, body: res.body })
+  }
 
   console.log('\n== partition 查询（P0）==')
   {

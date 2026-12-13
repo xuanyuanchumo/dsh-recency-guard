@@ -1,8 +1,34 @@
-# 对外面 API（dsh-recency-guard v0.20.0）
+# 对外面 API（dsh-recency-guard v0.20.2）
 
 > 本文件里的路由 / 工具签名 / 配置项从 `src/host/surface/routes.ts`、
 > `src/host/surface/tool-registration.ts`、`src/host/capability/capability.ts`
 > 与 `src/index.ts` 实抄；契约变更必须在这里留一行。
+
+## 0.0m v0.20.2 契约变更一句话清单
+
+| 变更 | 影响 | 兼容性 |
+| --- | --- | --- |
+| **runtime stamp（同版本本地改动）** | `GuardState` 新增可选 `bundleStamps`；`JournalEvent` 新增可选 `evidence:'version' \| 'runtime-stamp'`。本地 `link:`/`file:`/`workspace:`/相对路径依赖的 `package.json`+入口+`dist`/`lib` JS 指纹变化会写一条 `update` | **纯追加**；首次只见某本地包只建基线，不伪造事件；远程 npm 包不参与 |
+| **rescue 现场保护** | `rescue restore` 对 `status:'applied'` 增加 `currentHash === afterHash` 校验；目标已全部回插时只标 restored 不写 profile。record 校验 schema/字段/index；`safePartitionKey` / `safeBundleName` 拒绝越界键名 | **行为变严**：apply 后现场被外部改动时 exit 3，不再静默覆盖 |
+| **坏请求体 400** | `POST` 动作的请求体超过 64 KiB、不是 JSON、不是对象时返回 400，不执行默认动作；空 body 仍是合法「无参数」 | **行为修复**：旧实现把坏体当空体，可能用默认值执行 archive/recover |
+| **读取形状校验** | state/decision/snapshot/journal 行/cooccurrence/reload 历史/归档 manifest/备份/指针文件逐字段校验；`current.json` 的 `decisionPath` 拒绝 `..`、反斜杠、盘符与绝对路径；形状坏的 `crashed` 文件仍按崩溃现场处理、对账后消费；`rescue status` 对坏哨兵返回 exit 2 | **行为变严**：坏形状按「无此事实」降级并留痕，而不是抛错或读出 profile |
+| **恢复标记/原子写** | `corruptionReport` 的 state/decision/snapshot 标记在对应文件成功重写后清除（`.corrupt` 现场与 journal note 保留）；哨兵/state/decision/归档 manifest/reset 使用 fsync 原子写；哨兵在 Guard 构造后即安装，state 对账成功后才消费 | **行为修复**：长驻会话不会因一次坏快照永久关闭变更检测；崩溃窗口更小 |
+| **执行记录四态** | `StepSpan` 新增可选 `skipped`；成功步骤也保留 `reason`；面板执行记录增加「已跳过」徽标（reload refused/unavailable），不再把「按判据没做」显示成「失败」 | **纯追加**；旧 `steps` 无 `skipped` ⇒ 仍按 ok 投影 |
+| **危险动作内联确认** | 面板 reload/archive 不再调用原生 `confirm`（会冻结宿主 WebView）；改为 `role="alertdialog"` 的内联确认条，取消只清状态 | **纯客户端行为**；无协议变化 |
+
+## 0.0l v0.20.1 契约变更一句话清单
+
+| 变更 | 影响 | 兼容性 |
+| --- | --- | --- |
+| **崩溃归因锚点 `pid` / `startedAt`** | `JournalEvent` 的 `crash-detected` 新增可选 `pid` / `startedAt`；`Observation` 新增 `pid` / `crashedAt` / `crashTimeReliable`，并真正计算 `recoveryMs`。观测层按 pid → `at` → detail「启动于 …」→ 事件前最近启动四级归因，同一次崩溃的退出时 + 启动时双记录去重 | **纯追加**（老 journal 无字段 ⇒ 回退 detail 解析；解析不出就不造观测） |
+| **`crash-detected` 去重后的生存分析** | `hazardShapeFromJournal` 改消费 `deriveObservations`，只使用可靠死亡时刻；异常终止（无退出码）的检测时刻不参与 Weibull 形状 | **行为修复**：形状不再被「双记录 + 近零间隔」拉向假趋势 |
+| **`status.reload` / `PanelSnapshot` 重载面** | `status` 新增 `reload`（stale/revision/last/historyCount/historyError/rootError/hmr），与面板 `reloadView()` 同一投影；面板新增「重载插件」按钮与确认文案 | **纯追加**（旧消费方忽略未知字段） |
+| **`corrupt.snapshot`** | `corruptionReport()` 与 `status.corrupt` 新增 `snapshot:boolean`；`snapshot.json` 读坏时保留 `.corrupt` 副本并写 degraded note，跳过本轮 install/update diff，只重建基线 | **纯追加**；行为从「静默空基线」变严（有意） |
+| **配置边界钳制** | `maxAutoDisable` / `confirmRounds` / `backupRetain` 在唯一入口归一化：非有限数回退默认值，再夹到合法区间；`pruneVersionedBackups` 至少保留 1 份 | **行为变严**：0 / 负数不再产生「不关任何插件」或「删光备份」 |
+| **`enabled=false` 全路径 gate** | `recover()`（含工具 `recover`、异常终止自动恢复）在总开关关闭时返回 `terminatedBy:'disabled'`，只记录不关闭；刹车分支也不再置回滚标记 | **行为修复**（与配置描述一致） |
+| **级联刹车状态契约** | `GuardState` 新增 `rollbackPrime`；刹车保留完整 `autoDisabled` 名单；回滚只信 prime、成功后清 `rollbackArmed` / `rollbackPrime` / `crashSeq` / `abnormalExitSeq`；`restore` 以名单第一个为首要嫌疑 | **行为修复**（旧 state 无 prime ⇒ 回退名单第一个） |
+| **工具 `reload.force` 透传** | `execute` 把 `force` 真正传给 `dispatchToolAction`；`TOOL_DESCRIPTION` 补 `reload` | **纯修复**（此前 schema 声明但从未生效） |
+| **面板跨分区动作禁用** | 查看其它分区时 recover/restore/archive/reload 按钮禁用，`runAction` 内兜底拒绝并提示 | **客户端行为**（动作只作用于宿主当前分区） |
 
 ## 0.0k v0.20 契约变更一句话清单
 
@@ -554,16 +580,16 @@ metrics/capability/markov 为 null —— 那些是当前进程的状态机事�
 
 ## 4. 能力清单（对 Agent 的承诺）
 
-能力图见 `src/host/capability/capability-specs.ts`（22 条能力，12 条对外暴露）；
+能力图见 `src/host/capability/capability-specs.ts`（**25 条能力，14 条对外暴露**）；
 完整清单、生产/消费方向与双向比对口径见 [capabilities.md](./capabilities.md)。
 
 对外暴露名共四组：
 
-- **工具**：`recency_guard`（1 个注册名，8 个 action）；
+- **工具**：`recency_guard`（1 个注册名，**9 个 action**）；
 - **读路由**：`recency-guard.panel` / `recency-guard.graph` / `recency-guard.isolation` /
   `recency-guard.lifecycle` / `recency-guard.archives`；
 - **写路由**：`recency-guard.reset` / `recency-guard.reenable` /
-  `recency-guard.restore` / `recency-guard.recover`；
+  `recency-guard.restore` / `recency-guard.recover` / `recency-guard.reload`；
 - **面板席位**：`main`（keyed）+ `sidebar.panellist`（list），id 同为 `recency-guard`
   （客户端注册，不在宿主名称空间里）。
 
@@ -579,11 +605,11 @@ npx @deepseek-ai/dsh@<ver> plugin --profile <profile> add file:/绝对路径/dsh
 |---|---|---|
 | `enabled` | true | false 时只记录不关闭 |
 | `includeExperimental` | true | experimental 命名是否算嫌疑 |
-| `maxAutoDisable` | 2 | 单次恢复最多停用数；**整组上限**（依赖联动可能一次关一组，整组放不进则不动） |
+| `maxAutoDisable` | 2 | 单次恢复最多停用数；**整组上限**（依赖联动可能一次关一组，整组放不进则不动）。**v0.20.1**：钳制到 [1,50] |
 | `autoRestore` | true | 稳定后自动恢复非嫌疑 |
-| `confirmRounds` | 2 | **v0.9**：多嫌疑行动阈值（唯一嫌疑不受限） |
+| `confirmRounds` | 2 | **v0.9**：多嫌疑行动阈值（唯一嫌疑不受限）。**v0.20.1**：钳制到 [1,10] |
 | `versionedBackups` | true | **v0.8**：带版本的时间线备份开关 |
-| `backupRetain` | 5 | **v0.8**：每插件备份份数 |
+| `backupRetain` | 5 | **v0.8**：每插件备份份数。**v0.20.1**：入口钳制到 [1,100]，非有限数回退 5，prune 至少保留 1 份 |
 | `backupRoot` | '' | **v0.8**：备份自定义目录（环境变量优先） |
 
 **v0.18 fail-loud**：上表八个键是**全部合法键**（单一真相 `CONFIG_KNOWN_KEYS`，

@@ -127,7 +127,7 @@ const schema = tool?.parameters ?? {}
 const declaredActions: string[] = schema?.properties?.action?.enum ?? []
 check(
   'the tool declares its actions',
-  ['status', 'history', 'recover', 'restore', 'reenable', 'backups', 'archive', 'archives'].every((a) =>
+  ['status', 'history', 'recover', 'restore', 'reenable', 'backups', 'archive', 'archives', 'reload'].every((a) =>
     declaredActions.includes(a),
   ),
   declaredActions,

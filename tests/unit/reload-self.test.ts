@@ -204,6 +204,16 @@ async function main() {
       check('损坏文件已备份为 .corrupt', corruptExists)
       check('重建后史账只有 1 条', readReloadHistory(dir).entries.length === 1)
 
+      // 合法 JSON 混坏条目：保留可读条目，但必须把「丢了几条」说出来。
+      writeFileSync(
+        join(dir, RELOAD_HISTORY_FILE),
+        JSON.stringify([entry('refused', 'good'), null, { status: 'bogus', at: 1 }]),
+        'utf8',
+      )
+      const mixed = readReloadHistory(dir)
+      check('mixed good/bad entries keep the readable one', mixed.entries.length === 1 && mixed.entries[0]?.reason === 'good', mixed.entries)
+      check('mixed history reports the malformed count', (mixed.error ?? '').includes('2 malformed'), mixed.error)
+
       // finalize 幂等：最后一条不是 in-flight ⇒ 零写入。
       const noOp = finalizeInFlight(dir, 'rev-x')
       check('最后一条非 in-flight ⇒ finalize 返回 null', noOp === null)

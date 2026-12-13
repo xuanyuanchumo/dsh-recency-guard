@@ -10,9 +10,12 @@ DSH（DeepSeek Harness）加载第三方/实验性插件时，一个坏插件会
 反复崩溃时逐个扩大关闭数量，稳定后自动恢复其余插件的配置。它不预测未来，只做三件事：
 **记录事实 → 分级取证 → 保守行动**。
 
-这套文档集编写时的版本基线是 `v0.12.1`（当前发布版本见根 [README](../README.md)，为 `0.16.0`），
+这套文档集编写时的版本基线是 `v0.12.1`（当前源码版本见根 [README](../README.md)，为 `0.20.2`），
 当时已具备：生命周期状态机、崩溃置信分级、两阶段提交、诚实边界指标体系、
 马尔可夫链 / 休哈特控制带 / Weibull 生存分析、能力图双向可达性、面板可交互图谱与 CLI 逃生通道。
+
+> 概念与实验设计保留写作时的基线；**代码落点已按 0.20.x 的 `src/<layer>/<domain>/` 分层更新**。
+> 文中的行号、旧扁平文件名仅作历史参照，实际以当前源码为准。
 
 ## 1. 这套文档回答什么
 
@@ -49,9 +52,9 @@ DSH（DeepSeek Harness）加载第三方/实验性插件时，一个坏插件会
 现象 ──▶ 模型 ──▶ 决策 ──▶ 验证 ──▶ 工程化
 ```
 
-- **现象**：崩溃、更新、异常退出。来自 `sentinel.ts` / `abnormal-boot.ts` / `recency.ts`。
+- **现象**：崩溃、更新、异常退出。来自 `src/host/guard/sentinel.ts` / `abnormal-boot.ts` / `src/host/risk/recency.ts`。
 - **模型**：把现象变成可比较、可判定的量。见 `02-数学模型白皮书.md`。
-- **决策**：在「宁可漏拦、不可把 profile 锁死」的约束下取一个动作。见 `recovery-policy.ts` /
+- **决策**：在「宁可漏拦、不可把 profile 锁死」的约束下取一个动作。见 `src/host/guard/recovery-policy.ts` /
   `decision.ts`。
 - **验证**：每个命题都要能被测试或变异实验证伪。见 `05-验证与可证伪体系.md`。
 - **工程化**：复杂度预算、依赖代际对齐、确定性布局、同步崩溃路径。见 `03` / `04` / `07`。
@@ -72,17 +75,17 @@ DSH（DeepSeek Harness）加载第三方/实验性插件时，一个坏插件会
 
 | 术语 | 含义 | 代码落点 |
 |---|---|---|
-| 嫌疑（suspect） | 用户可控（第三方/实验）、已安装已启用的插件 | `recency.ts:92 isSuspectClass` |
-| 新近性（recency） | 插件最近一次安装/更新的距今程度 | `recency.ts:121 rankByRecency` |
-| 守护行（guarded row） | profile patch 里那一行把插件 `disabled` 的声明 | `decision.ts:139 guardExpression` |
-| 指针文件 | profile 目录下指向「当前分区决策文件」的桥 | `decision.ts:105 writePointer` |
-| 两阶段提交 | `prepared` → `quarantined`，崩溃后按磁盘对账 | `recovery-policy.ts:133 DecisionPhase` |
-| 诚实边界 | 无数据 ⇒ `undefined`，绝不当 0 | `observability.ts:72 Metric<T>` |
-| 能力图 | 能力/事实的有向图，做双向可达性检查 | `capability.ts:109 CapabilityGraph` |
-| 乐观并发 | 快照带 `revision`，动作带 `expectedRevision` | `change-guard.ts:68 computeRevision` |
-| 分区键 | 工作区路径 SHA-256 前 16 位，多项目隔离 | `isolation.ts:92 projectKey` |
-| 控制带 | 崩溃间隔的 x̄±3σ̂，区分偶然/特殊原因 | `control-band.ts:35 controlBand` |
-| 平稳分布 | 马尔可夫链长期停留的概率分布 | `markov.ts:77 markovAnalysis` |
+| 嫌疑（suspect） | 用户可控（第三方/实验）、已安装已启用的插件 | `src/host/risk/recency.ts` `isSuspectClass` |
+| 新近性（recency） | 插件最近一次安装/更新的距今程度 | `src/host/risk/recency.ts` `rankByRecency` |
+| 守护行（guarded row） | profile patch 里那一行把插件 `disabled` 的声明 | `src/host/guard/decision.ts` `guardExpression` |
+| 指针文件 | profile 目录下指向「当前分区决策文件」的桥 | `src/host/guard/decision.ts` `writePointer` |
+| 两阶段提交 | `prepared` → `quarantined`，崩溃后按磁盘对账 | `src/host/guard/recovery-policy.ts` `DecisionPhase` |
+| 诚实边界 | 无数据 ⇒ `undefined`，绝不当 0 | `src/host/core/metric.ts` `Metric<T>` |
+| 能力图 | 能力/事实的有向图，做双向可达性检查 | `src/host/capability/capability.ts` `CapabilityGraph` |
+| 乐观并发 | 快照带 `revision`，动作带 `expectedRevision` | `src/host/core/change-guard.ts` `computeRevision` |
+| 分区键 | 工作区路径 SHA-256 前 16 位，多项目隔离 | `src/host/core/isolation.ts` `projectKey` |
+| 控制带 | 崩溃间隔的 x̄±3σ̂，区分偶然/特殊原因 | `src/host/observe/control-band.ts` `controlBand` |
+| 平稳分布 | 马尔可夫链长期停留的概率分布 | `src/host/observe/markov.ts` `markovAnalysis` |
 
 ## 6. 阅读时的三个自检问题
 

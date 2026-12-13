@@ -69,6 +69,21 @@ async function main() {
       check('another plugin keeps its own quota', other.length === 1, other)
     }
 
+    console.log('\n== retain 边界：0 / 负数 / NaN 至少保留 1 份（v0.20.1）==')
+    {
+      for (const retain of [0, -3, Number.NaN]) {
+        const partition = `edge-${String(retain).replace(/[^a-z0-9-]/gi, '_')}`
+        const store = new Store(root, partition)
+        await store.init()
+        for (let i = 0; i < 3; i += 1) {
+          await store.writeVersionedBackup('dsh-edge', `1.${i}.0`, { seq: i }, { retain })
+        }
+        const rows = await store.listVersionedBackups('dsh-edge')
+        check(`retain=${String(retain)} keeps at least one backup`, rows.length >= 1, rows.map((r) => r.version))
+        check(`retain=${String(retain)} keeps the newest`, rows[rows.length - 1]?.version === '1.2.0', rows.map((r) => r.version))
+      }
+    }
+
     console.log('\n== listVersionedBackupBundles：聚合对账面 ==')
     {
       const store = new Store(root, 'p3')

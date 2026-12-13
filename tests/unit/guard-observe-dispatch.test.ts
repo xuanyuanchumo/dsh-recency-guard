@@ -168,7 +168,7 @@ console.log('\n== tool-dispatch：审计先落盘、失败不阻塞动作 ==')
 {
   check('会改状态的 action 被标记为 mutating', ['recover', 'restore', 'reenable', 'archive'].every((a) => isMutatingAction(a)), [...['recover', 'restore', 'reenable', 'archive']].filter((a) => !isMutatingAction(a)))
   check('只读 action 不算 mutating', ['status', 'history', 'backups', 'archives'].every((a) => !isMutatingAction(a)))
-  check('action 表覆盖工具 schema 的全部 action', ['status', 'history', 'recover', 'restore', 'reenable', 'backups', 'archive', 'archives'].every((a) => a in TOOL_ACTIONS), Object.keys(TOOL_ACTIONS))
+  check('action 表覆盖工具 schema 的全部 action', ['status', 'history', 'recover', 'restore', 'reenable', 'backups', 'archive', 'archives', 'reload'].every((a) => a in TOOL_ACTIONS), Object.keys(TOOL_ACTIONS))
 
   const order: string[] = []
   const deps: ToolDispatchDeps = {

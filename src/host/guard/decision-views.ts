@@ -21,6 +21,7 @@
 import type { RecencyEntry } from '../risk/recency.ts'
 import type { DecisionSuspect } from './decision.ts'
 import { appendSample, mayWeightByCooccurrence, sampleFromCrash, verifyCooccurrence } from '../observe/cooccurrence.ts'
+import { deriveObservations } from '../observe/observations.ts'
 import { decisionSuspects } from './decision-evidence.ts'
 import type { CrashHistoryEntry } from './recovery-policy.ts'
 import type { JournalRecord } from '../data/store.ts'
@@ -49,12 +50,14 @@ export interface HazardShape {
  */
 export function hazardShapeFromJournal(events: readonly JournalRecord[]): HazardShape | undefined {
   try {
-    const crashTimes: number[] = []
-    for (const event of events) {
-      if (event.kind !== 'crash-detected') continue
-      const parsed = Date.parse(event.t)
-      if (Number.isFinite(parsed)) crashTimes.push(parsed)
-    }
+    // 用启动观测序列而不是原始 crash-detected 行：一次崩溃可能留下两条记录
+    // （退出处理器一条、下次启动一条），原始行会让间隔出现近 0 的伪样本，
+    // Weibull 形状被拉向「间隔越来越密」的假趋势。观测层已按 pid/at 去重，
+    // 并且只把**可复核的死亡时刻**交出来（异常终止只有检测时刻 ⇒ 不可信）。
+    const crashTimes = deriveObservations(events)
+      .filter((o) => o.crashed && o.crashTimeReliable === true && o.crashedAt !== undefined)
+      .map((o) => Date.parse(o.crashedAt ?? ''))
+      .filter((t) => Number.isFinite(t))
     if (crashTimes.length < 4) return undefined
     const fit = intervalSurvival(crashTimes)
     if (!fit.defined || fit.value === null) return undefined

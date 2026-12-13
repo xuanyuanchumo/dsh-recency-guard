@@ -15,7 +15,7 @@
  * 1. 崩溃在 boot 期间落地 ⇒ 计数不被归零；
  * 2. 真正的干净启动（无新崩溃）⇒ 计数仍照常归零（不要为了修竞态把功能关掉）。
  */
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Store } from '../../src/host/data/store.ts'
@@ -106,6 +106,34 @@ async function main(): Promise<void> {
       await runBootOrchestration({ ...base, profileDir: profile })
       const state = await store.readState()
       check('recovery boot keeps crashSeq at 1', state.crashSeq === 1, state.crashSeq)
+    } finally {
+      rmSync(profile, { recursive: true, force: true })
+    }
+  }
+
+  console.log('\n== 形状坏的哨兵：仍算崩溃现场，且对账后必须被消费 ==')
+  {
+    const profile = mkdtempSync(join(tmpdir(), 'rg-boot-malformed-sentinel-'))
+    try {
+      const store = new Store(profile, 'part-a')
+      await store.init()
+      await store.writeState({ bootMarker: null, crashSeq: 0, autoDisabled: [], stabilized: false, restored: [] })
+      mkdirSync(store.partitionPath, { recursive: true })
+      const sentinelFile = join(store.partitionPath, 'crashed')
+      // 半截写：合法前缀 + 截断，readSentinel 解析失败返回 null。
+      writeFileSync(sentinelFile, '{"exitCode":1,"at":"2026-12-13T00:00:00.000Z"', 'utf8')
+      let transitioned = ''
+      const base = deps(store, profile, {
+        machine: {
+          transition: (stage) => {
+            transitioned = stage
+            return true
+          },
+        },
+      })
+      await runBootOrchestration({ ...base })
+      check('malformed sentinel is consumed after reconciliation', !existsSync(sentinelFile), existsSync(sentinelFile))
+      check('malformed sentinel still routes the boot through crashed', transitioned === 'crashed', transitioned)
     } finally {
       rmSync(profile, { recursive: true, force: true })
     }

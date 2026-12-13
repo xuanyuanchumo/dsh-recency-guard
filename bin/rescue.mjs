@@ -43,7 +43,7 @@
  * 3 = 拒绝（现场已变 / 记录不可信）。
  */
 import { createHash, randomUUID } from 'node:crypto'
-import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
+import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 
@@ -114,7 +114,8 @@ function pickPartition(guardDir, project) {
   const indexPath = join(guardDir, 'partitions.json')
   let partitions = []
   try {
-    partitions = JSON.parse(readFileSync(indexPath, 'utf8')).partitions ?? []
+    const raw = JSON.parse(readFileSync(indexPath, 'utf8')).partitions ?? []
+    partitions = Array.isArray(raw) ? raw.filter((p) => p && safePartitionKey(p.key)) : []
   } catch {
     /* 没有索引：单分区形态，直接找 projects 下的唯一目录 */
   }
@@ -129,18 +130,61 @@ function pickPartition(guardDir, project) {
   } else {
     const projectsDir = join(guardDir, 'projects')
     if (!existsSync(projectsDir)) fail(`没有分区索引也没有 projects 目录：${projectsDir}`)
-    key = readdirSync(projectsDir)[0]
+    key = readdirSync(projectsDir).find((name) => safePartitionKey(name))
+    if (key === undefined) fail(`projects 目录里没有合法分区：${projectsDir}`)
   }
+  if (!safePartitionKey(key)) fail(`分区键非法：${JSON.stringify(key)}`, 3)
   const dir = join(guardDir, 'projects', key)
   if (!existsSync(dir)) fail(`分区目录不存在：${dir}`)
   const meta = partitions.find((p) => p.key === key)
   return { key, dir, label: meta?.label ?? key, workspace: meta?.workspace }
 }
 
+/**
+ * 分区键只做目录名，不解释路径：拒绝空串、`.`/`..` 与任何分隔符。
+ *
+ * 分区索引是磁盘输入（可被手改/损坏）。旧实现直接 `join(projects, key)`，
+ * 一个 `../../x` 就能让离线 rescue 读到 profile 之外的 state/journal。
+ */
+function safePartitionKey(key) {
+  return typeof key === 'string' && key.length > 0 && key.length <= 200 && key !== '.' && key !== '..' && !/[/\\]/.test(key)
+}
+
+/**
+ * bundle 名合法性（rescue 记录是跨版本磁盘输入）。
+ *
+ * 合法的 npm 名允许 scope（`@scope/name`），所以不能简单拒绝 `/`；但必须
+ * 拒绝空段、`.`/`..`、反斜杠与盘符前缀 —— 否则一条被篡改的记录可以把
+ * `../../x` 回插进 profile 的 bundles 列表，交给宿主去解析成路径。
+ */
+function safeBundleName(name) {
+  if (typeof name !== 'string' || name.length === 0 || name.length > 214 || name.startsWith('/')) return false
+  if (name.includes('\\') || /^[A-Za-z]:/.test(name)) return false
+  return name.split('/').every((part) => part !== '' && part !== '.' && part !== '..')
+}
+
 function readJsonSafe(file) {
   try {
     return JSON.parse(readFileSync(file, 'utf8'))
   } catch {
+    return null
+  }
+}
+
+/**
+ * pid 是否仍存活（零依赖）。
+ *
+ * `process.kill(pid, 0)` 只做存在性探测，不发送信号；EPERM 表示存在但无权，
+ * 仍算存活；ESRCH 才是「不存在」。非整数/非正数返回 null（不可判定）。
+ */
+function pidLive(pid) {
+  if (!Number.isInteger(pid) || pid <= 0) return null
+  try {
+    process.kill(pid, 0)
+    return true
+  } catch (error) {
+    if (error && error.code === 'EPERM') return true
+    if (error && error.code === 'ESRCH') return false
     return null
   }
 }
@@ -290,18 +334,40 @@ function cmdStatus(partition) {
   if (partition.workspace) console.log(`工作区：${partition.workspace}`)
   const state = readJsonSafe(join(partition.dir, 'state.json')) ?? {}
   const decision = readJsonSafe(join(partition.dir, 'decision.json'))
-  const sentinelFile = join(partition.dir, 'sentinel.json')
-  const sentinel = existsSync(sentinelFile) ? readJsonSafe(sentinelFile) : null
+  // 与 `src/host/guard/sentinel.ts` 的 SENTINEL_NAME 同源（零依赖脚本不能 import）：
+  // 退出处理器写的是 `crashed`，不是旧版猜的 `sentinel.json`。文件名错了会让
+  // status 永远看不到「宿主没走到清理就死了」的现场。
+  const sentinelFile = join(partition.dir, 'crashed')
+  const sentinelFileExists = existsSync(sentinelFile)
+  const rawSentinel = sentinelFileExists ? readJsonSafe(sentinelFile) : null
+  // 哨兵是磁盘输入：`{}` / `null` / 数组都不算一条可解释的崩溃记录。
+  const sentinel =
+    rawSentinel &&
+    typeof rawSentinel === 'object' &&
+    typeof rawSentinel.exitCode === 'number' &&
+    typeof rawSentinel.at === 'string'
+      ? rawSentinel
+      : null
 
   // 键值对齐表（v0.10 R10）：键列按显示宽取齐，值列从同一列起 ——
   // 中文键（「崩溃计数」4 字 8 列）与英文值混排时 padEnd 会错位。
-  const disabled = state.autoDisabled ?? []
+  const disabled = Array.isArray(state.autoDisabled)
+    ? state.autoDisabled.filter((d) => d && typeof d === 'object' && typeof d.name === 'string')
+    : []
   const rows = [
     ['崩溃计数', String(state.crashSeq ?? 0)],
     ['上次运行', state.crashedRun ? `崩溃（退出码 ${state.lastExitCode ?? '?'}）` : '干净退出'],
   ]
   if (state.bootMarker) {
-    rows.push(['boot 标记', `${fmtTime(state.bootMarker.startedAt)} pid=${state.bootMarker.pid}（存在 = 进程没走干净退出）`])
+    const markerPid = Number(state.bootMarker.pid)
+    const alive = pidLive(markerPid)
+    const phase =
+      alive === true
+        ? '同 pid 进程仍在运行（标记未收口 ≠ 已崩溃）'
+        : alive === false
+          ? '进程已不在（可能未干净退出）'
+          : 'pid 不可判定'
+    rows.push(['boot 标记', `${fmtTime(state.bootMarker.startedAt)} pid=${state.bootMarker.pid}（${phase}）`])
   }
   rows.push(['保持关闭', disabled.length === 0 ? '无' : `${disabled.length} 个`])
   const keyWidth = Math.max(...rows.map(([key]) => displayWidth(key)))
@@ -311,13 +377,25 @@ function cmdStatus(partition) {
     console.log(`    - ${d.name}（第 ${d.crashSeq} 次崩溃后关闭 @ ${fmtTime(d.disabledAt)}，原因 ${d.reason}）`)
   }
   if (decision) {
+    const disable = Array.isArray(decision.disable) ? decision.disable.filter((x) => typeof x === 'string') : []
+    const suspects = Array.isArray(decision.suspects)
+      ? decision.suspects.filter((s) => s && typeof s === 'object' && typeof s.bundle === 'string')
+      : []
     console.log('')
     console.log(`决策文件：${decision.reason} · phase=${decision.phase ?? '（旧格式，无 phase）'} · captured ${fmtTime(decision.capturedAt)}`)
-    console.log(`  disable（本轮被拦截）：${decision.disable.length === 0 ? '（空 = 全放行）' : decision.disable.join(', ')}`)
-    console.log(`  嫌疑名单：${(decision.suspects ?? []).map((s) => s.bundle).join(', ') || '无'}`)
+    console.log(`  disable（本轮被拦截）：${disable.length === 0 ? '（空 = 全放行）' : disable.join(', ')}`)
+    console.log(`  嫌疑名单：${suspects.map((s) => s.bundle).join(', ') || '无'}`)
   }
   if (sentinel) console.log(`\n哨兵残留：退出码 ${sentinel.exitCode} @ ${fmtTime(sentinel.at)}（宿主没走到清理就死了）`)
-  return state.crashedRun === true || state.crashSeq > 0 ? 2 : 0
+  else if (sentinelFileExists) console.log('\n哨兵残留：文件存在但无法解析（退出码未知；宿主没走到清理，或写到一半）')
+  // exit 2 的语义是「仍有未收口的崩溃状态」，不是「历史上崩过」：
+  // 旧实现只看 crashSeq>0，恢复成功后仍永远返回 2，脚本会一直以为没救回来。
+  // 仍待处理 = 上次运行标了 crashedRun / 哨兵文件还在（含坏形状）/ 恢复后尚未稳定且有自动关闭项。
+  const unresolved =
+    state.crashedRun === true ||
+    sentinelFileExists ||
+    (state.stabilized === false && (state.autoDisabled?.length ?? 0) > 0)
+  return unresolved ? 2 : 0
 }
 
 function cmdHistory(partition, limit) {
@@ -326,6 +404,7 @@ function cmdHistory(partition, limit) {
   // kind 列固定显示宽：中文 subject 的宽度不再把时间/kind 列挤歪。
   const KIND_COL = 18
   for (const e of events) {
+    if (!e || typeof e !== 'object') continue
     const subject = e.bundle ?? e.detail ?? ''
     const kindCell = padWidth(String(e.kind), KIND_COL)
     console.log(`${fmtTime(e.t)}  ${kindCell} ${subject}${e.version ? ` v${e.version}` : ''}`)
@@ -404,6 +483,23 @@ function readTextSafe(file) {
 function atomicWrite(file, content) {
   const temporary = `${file}.${process.pid}.${Date.now()}.rescue.tmp`
   writeFileSync(temporary, content, 'utf8')
+  // fsync 再 rename：逃生通道处理的正是「宿主已经崩过一次」的现场，
+  // 只在页缓存里写完就 rename，断电后目标可能是 0 字节/半截 JSON。
+  try {
+    const fd = openSync(temporary, 'r+')
+    try {
+      fsyncSync(fd)
+    } finally {
+      closeSync(fd)
+    }
+  } catch (error) {
+    try {
+      unlinkSync(temporary)
+    } catch {
+      /* 清理失败不改变主错误 */
+    }
+    throw error
+  }
   try {
     renameSync(temporary, file)
   } catch (error) {
@@ -528,6 +624,22 @@ function cmdRestore(args, profileDir) {
   }
 
   const { record } = chosen
+  // 记录是跨版本存活的磁盘输入：先验形状，再验哈希。未知 schemaVersion
+  // 的字段语义可能已变，不能按当前规则猜着回插。
+  if (record.schemaVersion !== undefined && record.schemaVersion !== 1) {
+    fail(`记录 ${record.id} 的 schemaVersion=${String(record.schemaVersion)} 未知，拒绝解释`, 3)
+  }
+  if (
+    typeof record.id !== 'string' ||
+    typeof record.directory !== 'string' ||
+    typeof record.before !== 'string' ||
+    typeof record.beforeHash !== 'string' ||
+    typeof record.afterHash !== 'string' ||
+    !Array.isArray(record.removed) ||
+    record.removed.some((item) => !item || !safeBundleName(item.name) || !Number.isInteger(item.index) || item.index < 0)
+  ) {
+    fail(`记录 ${String(record.id)} 形状无效（缺少 id/directory/before/hash/removed）`, 3)
+  }
   if (record.status === 'restored') {
     console.log(`记录 ${record.id} 已是 restored，无需重复恢复。`)
     return 0
@@ -535,10 +647,31 @@ function cmdRestore(args, profileDir) {
   if (record.directory !== resolve(profileDir)) fail('记录不属于这个 profile（directory 不一致）', 3)
   if (digest(record.before) !== record.beforeHash) fail('记录内容被篡改（before 与 beforeHash 不一致）', 3)
   const currentHash = digest(state.text)
+  const alreadyRestored = record.removed.every((item) => state.bundles.includes(item.name))
   // 中断恢复判定：prepared + 当前哈希 == afterHash ⇒ 第二步其实已完成。
   const interruptedAfterWrite = record.status === 'prepared' && currentHash === record.afterHash
+  // prepared 且哈希仍是 beforeHash ⇒ apply 从未真正写盘。即使目标 bundle
+  // 碰巧都在列表里（它们本来就在），也不能把它销账成 restored —— 那会把
+  // 「一次没有执行的恢复」伪装成「已恢复」。保持拒绝，让记录可复核。
   if (record.status !== 'applied' && !interruptedAfterWrite) {
     fail(`记录状态 ${record.status} 且 profile 未被它修改过（哈希不匹配）—— 没有可恢复的内容`, 3)
+  }
+  // applied 记录也必须核对「现场还是它离开时的样子」：apply 之后用户/另一个
+  // rescue 又改过 package.json 时，按旧 before 回插会静默抹掉后来那些改动。
+  // 唯一例外是目标 bundle 已全在列表里（人工加回/已恢复），此时无需再写文件。
+  if (record.status === 'applied' && currentHash !== record.afterHash && !alreadyRestored) {
+    fail('profile 在 apply 之后又被修改过（哈希不匹配）—— 拒绝按旧记录回插，请先核对现场', 3)
+  }
+
+  if (alreadyRestored) {
+    console.log(`记录 ${record.id}：目标 bundle 已全部在列表里，无需回插。`)
+    if (args.yes !== true) {
+      console.log('（dry-run）加 --yes 才会更新记录状态。')
+      return 0
+    }
+    record.status = 'restored'
+    atomicWrite(chosen.path, `${JSON.stringify(record, null, 2)}\n`)
+    return 0
   }
 
   const selected = [...state.bundles]
@@ -574,7 +707,10 @@ function cmdRescueList(profileDir) {
   console.log(`rescue 记录（${records.length} 条，新 → 旧）\n`)
   for (const { record } of records) {
     console.log(`- ${record.id}  ${record.status}  ${fmtTime(record.createdAt)}`)
-    console.log(`  ${record.removed.map((x) => `${x.name}@${x.index}`).join(', ')}`)
+    const removed = Array.isArray(record.removed)
+      ? record.removed.filter((x) => x && typeof x === 'object' && typeof x.name === 'string')
+      : []
+    console.log(`  ${removed.length > 0 ? removed.map((x) => `${x.name}@${x.index}`).join(', ') : '（无可读的 bundle 记录）'}`)
   }
   return 0
 }

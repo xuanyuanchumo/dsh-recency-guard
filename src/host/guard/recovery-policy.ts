@@ -63,17 +63,39 @@ export function classifyAbnormalExit(input: {
   /** 哨兵文件存在（= 上一轮以非零退出码结束，exit 处理器跑到了）。 */
   sentinelPresent: boolean
   /** 上一轮留下的 bootMarker（null = 干净退出或首次安装）。 */
-  staleBootMarker: { pid: number } | null
+  staleBootMarker: { pid: number; startedAt?: string } | null
   /** 那个 pid 现在是否还活着。 */
   stalePidAlive: boolean
   /** 当前进程 pid（用于识别「同一进程内的 boot 重入」）。 */
   currentPid: number
+  /**
+   * 当前进程的启动时刻（epoch ms，可选）。
+   *
+   * PID 会被 OS 复用：残留 marker 的 pid 恰好等于当前 pid 时，旧实现一律
+   * 判 `self-reload`，从而把一次真实崩溃误判成热重载（异常计数清零）。
+   * 有本值时，只有 marker 的 startedAt 不早于「当前进程启动前 1 秒」才
+   * 算同进程重入；更早的 marker 属于上一个进程，判 abnormal。
+   * 缺省 = 保留旧行为（无法区分时不动）。
+   */
+  currentStartedAt?: number
 }): AbnormalExitClass {
   // 有哨兵 ⇒ 走的是既有崩溃通道，本通道不重复计数（否则一次崩溃记两笔）。
   if (input.sentinelPresent) return 'clean'
   if (input.staleBootMarker === null) return 'clean'
   // 同一进程重入 boot（热重载）：既不是崩溃也不是并发实例。
-  if (input.staleBootMarker.pid === input.currentPid) return 'self-reload'
+  if (input.staleBootMarker.pid === input.currentPid) {
+    const markerStarted = typeof input.staleBootMarker.startedAt === 'string' ? Date.parse(input.staleBootMarker.startedAt) : Number.NaN
+    if (
+      input.currentStartedAt === undefined ||
+      !Number.isFinite(input.currentStartedAt) ||
+      !Number.isFinite(markerStarted) ||
+      markerStarted >= input.currentStartedAt - 1000
+    ) {
+      return 'self-reload'
+    }
+    // 更早的 marker + 同一个 pid = PID 被 OS 复用，不是同一进程重入。
+    return 'abnormal'
+  }
   if (input.stalePidAlive) return 'concurrent'
   return 'abnormal'
 }

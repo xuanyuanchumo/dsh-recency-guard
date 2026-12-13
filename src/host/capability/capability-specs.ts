@@ -321,7 +321,9 @@ export const CAPABILITY_SPECS: readonly CapabilityRecord[] = [
     produces: 'state',
     carrier: 'tool',
     consumes: ['guard.observe.freshness', 'guard.govern.revision'],
-    consumedBy: [],
+    // v0.20.1：`status.reload` 与面板共用 reloadView()，命令窗口确实消费
+    // 这条能力的投影；此前 consumedBy 为空，图上报「无人消费」是假缺口。
+    consumedBy: ['guard.tool.status'],
     stage: 'recovered',
     exposed: true,
     exposedAs: 'recency_guard',
@@ -409,8 +411,9 @@ export const CAPABILITY_SPECS: readonly CapabilityRecord[] = [
     exposed: true,
     // 对外名称 = keyed slot 的 key（宿主按工具名查表）。
     exposedAs: 'recency_guard',
-    // 卡片注册的席位名（路由之外的第三种注册面）。
-    exposedAlsoAs: ['tool.call.toolview'],
+    // 卡片注册的席位名（客户端 bundle 的第三种注册面；宿主的 tool/route
+    // 注册表看不到它，故放 clientExposedAs，不参与宿主双向比对）。
+    clientExposedAs: ['tool.call.toolview'],
   },
   {
     id: 'guard.present.graph',
@@ -439,7 +442,7 @@ export const CAPABILITY_SPECS: readonly CapabilityRecord[] = [
     summary: '查询崩溃状态、嫌疑排名与自动关闭记录',
     produces: 'metric',
     carrier: 'tool',
-    consumes: ['guard.observe.metrics', 'guard.observe.state', 'guard.decide.suspects'],
+    consumes: ['guard.observe.metrics', 'guard.observe.state', 'guard.decide.suspects', 'guard.govern.reload'],
     // v0.19：命令窗口卡片消费本工具的展示投影（presentationMeta 的 facts/sections）。
     // 卡片不重新解析正文 —— 它转述的就是这里产出的规范值。
     consumedBy: ['guard.present.toolview'],
@@ -497,6 +500,7 @@ export function buildCapabilityGraph(specs: readonly CapabilityRecord[] = CAPABI
       consumes: [...spec.consumes],
       consumedBy: [...spec.consumedBy],
       ...(spec.exposedAlsoAs === undefined ? {} : { exposedAlsoAs: [...spec.exposedAlsoAs] }),
+      ...(spec.clientExposedAs === undefined ? {} : { clientExposedAs: [...spec.clientExposedAs] }),
       ...(spec.exposedActions === undefined ? {} : { exposedActions: [...spec.exposedActions] }),
       ...(spec.hostServices === undefined ? {} : { hostServices: [...spec.hostServices] }),
     })
@@ -539,7 +543,7 @@ export function verifyCapabilityContract(
   const actual = new Set(registeredExposedAs)
   const missing = [...declared].filter((name) => !actual.has(name))
   // 「实际注册但清单没声明」：任何声明过的名字都不算遗漏 ——
-  // 多个能力可以共用一个对外名称（`recency_guard` 承载 8 个 action）。
+  // 多个能力可以共用一个对外名称（`recency_guard` 承载 9 个 action）。
   const extra = [...actual].filter((name) => !declared.has(name))
   return { missing, extra, ok: missing.length === 0 && extra.length === 0 }
 }

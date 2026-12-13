@@ -78,7 +78,7 @@ export interface StepRowView {
   /** 耗时文本（未结束为 null；已结束为「Nms」或更人读的形态）。 */
   durationText: string | null
   /** 成败徽标文案（未结束为 null）。 */
-  statusText: 'ok' | 'failed' | 'running' | null
+  statusText: 'ok' | 'failed' | 'skipped' | 'running' | null
   /** 人读摘要（reason 字段，失败时带原因）。 */
   summary: string
 }
@@ -92,10 +92,11 @@ export interface StepRowView {
  * ok/reason）是状态机的事实，面板需要的是「这一行怎么读」。纯函数可以
  * 逐字节断言（空快照 / 未结束步骤 / 失败步骤三种形态各有测试）。
  *
- * ## 三态诚实表达
+ * ## 四态诚实表达
  *
- * - 已结束且成功：statusText='ok' + 耗时
+ * - 已结束且成功：statusText='ok' + 耗时 + reason 摘要
  * - 已结束且失败：statusText='failed' + 原因摘要
+ * - 已结束但按判据跳过：statusText='skipped'（refused/unavailable，不是失败）
  * - 未结束（还在执行中）：statusText='running'、endedAt=null、耗时=null
  *   —— **不编造耗时与结果**（「还在跑」与「跑完了」是两回事）。
  *
@@ -109,7 +110,13 @@ export function stepRows(snapshot: PanelSnapshotView): StepRowView[] {
   return steps.map((step) => {
     const finished = step.endedAt !== undefined
     const durationText = finished && step.durationMs !== undefined ? `${step.durationMs}ms` : null
-    const statusText: StepRowView['statusText'] = !finished ? 'running' : step.ok === true ? 'ok' : 'failed'
+    const statusText: StepRowView['statusText'] = !finished
+      ? 'running'
+      : step.skipped === true
+        ? 'skipped'
+        : step.ok === true
+          ? 'ok'
+          : 'failed'
     return {
       name: step.name,
       startedAt: step.startedAt,

@@ -68,6 +68,23 @@ function historyPath(dir: string): string {
   return join(dir, RELOAD_HISTORY_FILE)
 }
 
+/** 一条史账记录的最小形状（跨版本读盘输入，不能假定字段齐全）。 */
+function isReloadEntry(value: unknown): value is ReloadHistoryEntry {
+  if (typeof value !== 'object' || value === null) return false
+  const v = value as Partial<ReloadHistoryEntry>
+  return (
+    typeof v.at === 'string' &&
+    typeof v.actor === 'string' &&
+    typeof v.reason === 'string' &&
+    (v.status === 'in-flight' || v.status === 'reloaded' || v.status === 'refused' || v.status === 'failed') &&
+    (v.fromRevision === null || typeof v.fromRevision === 'string') &&
+    (v.toRevision === null || typeof v.toRevision === 'string') &&
+    typeof v.staleAtRequest === 'boolean' &&
+    Array.isArray(v.warnings) &&
+    (v.error === null || typeof v.error === 'string')
+  )
+}
+
 /** 读重载史。缺失 → 空数组 + 无错误；损坏 → 空数组 + **响亮**错误（绝不抛）。 */
 export function readReloadHistory(dir: string): { entries: ReloadHistoryEntry[]; error: string | null } {
   const path = historyPath(dir)
@@ -75,7 +92,18 @@ export function readReloadHistory(dir: string): { entries: ReloadHistoryEntry[];
   try {
     const parsed: unknown = JSON.parse(readFileSync(path, 'utf8'))
     if (!Array.isArray(parsed)) return { entries: [], error: `${RELOAD_HISTORY_FILE} is not a JSON array` }
-    return { entries: parsed as ReloadHistoryEntry[], error: null }
+    const entries = parsed
+      .filter(isReloadEntry)
+      // warnings 只允许字符串：数组里混进对象会在 React 里变成
+      // 「Objects are not valid as a React child」，整块历史卡黑。
+      .map((entry) => ({ ...entry, warnings: entry.warnings.filter((w): w is string => typeof w === 'string') }))
+    const malformed = parsed.length - entries.length
+    // 合法 JSON 也可能混进坏条目：丢掉它们，但把「丢了几条」说出来；否则
+    // reloadSummary 会把 undefined.status 直接渲染到面板/工具输出里。
+    return {
+      entries,
+      error: malformed === 0 ? null : `${RELOAD_HISTORY_FILE} has ${malformed} malformed entries`,
+    }
   } catch (error) {
     return { entries: [], error: `${RELOAD_HISTORY_FILE} is corrupt: ${error instanceof Error ? error.message : String(error)}` }
   }

@@ -1,4 +1,4 @@
-# awesome-dsh-plugin 投稿材料（v0.20.0）
+# awesome-dsh-plugin 投稿材料（v0.20.2）
 
 > 依据 <https://github.com/awesome-dsh-plugin/awesome-dsh-plugin/blob/main/contributing.md>
 > （2026-11-13 复核该文件当前内容）。
@@ -65,15 +65,15 @@ node -e "const fs=require('fs');const t=fs.readFileSync('docs/market-submission.
 | offline rescue CLI that can also apply or restore a quarantine (dry-run by default, two-phase with hash checks) | [`rescue.mjs`](../bin/rescue.mjs)（零依赖；只读命令 + `apply`/`restore`；`prepared→applied`、before/afterHash、`--resume` 原 index 回插；退出码 0/1/2/3） | [`rescue-cli.test.ts`](../tests/unit/rescue-cli.test.ts) |
 | Optional peers are lazily resolved so an incomplete host environment can never make the plugin fail to load | [`tool-registration.ts`](../src/host/surface/tool-registration.ts) 的 `loadDefineTool` + [`index.ts`](../src/index.ts) 的 `loadSchemastery` | [`install-resilience.test.ts`](../tests/contract/install-resilience.test.ts) |
 
-**数字口径**：`npm test` = **84/84 通过**（Core 42 / Host 10 / Client 24 / Contract 8），
-`npx tsc --noEmit` 0 错误（2026-11-11 实测）。描述里没有出现「46 tools / 六大领域」
+**数字口径**：`npm test` = **101/101 通过**（Core 49 / Host 11 / Client 30 / Contract 11），
+`npx tsc --noEmit` 0 错误（2026-12-13 实测）。描述里没有出现「46 tools / 六大领域」
 这类需要逐项计数的数字，避免与实现漂移。
 
 ## 3. 投稿前自查清单（逐条对照 contributing.md 的评审点）
 
 - [x] `package.json` 声明 `dsh.bundle.patch`（`./cordis.patch.yml`）—— **被拒首因**已避开。
 - [x] 仓库根存在 `cordis.patch.yml`，且内含 `insert: [{ id, name }]` 声明。
-- [x] 真实可用代码：**84 项**测试分层全绿（Core 42 / Host 10 / Client 24 / Contract 8）。
+- [x] 真实可用代码：**101 项**测试分层全绿（Core 49 / Host 11 / Client 30 / Contract 11）。
 - [x] 描述里的新能力可逐句核对：确定性冲突四类 finding 带出处；贪心最小隔离含依赖联动与
       `unresolved` 上屏；rescue 写面默认 dry-run + 两阶段哈希；预防性预警只上屏、关闭链路零依赖
       （源码扫描测试）；自适应刷新有纯函数 + 接线测试（见 §2）。
@@ -118,19 +118,19 @@ node -e "const fs=require('fs');const t=fs.readFileSync('docs/market-submission.
 | 项 | 值 |
 | --- | --- |
 | npm 包 | `dsh-recency-guard` |
-| npm `latest` | **0.17.0**（历史事实：2026-11-11 发布；v0.18.1 随本轮发布后刷新） |
-| latest tarball shasum | `b667bd20b6ea82d294dbc28e4eab1290b07dd963`（历史事实：216.5kB / 12 文件 / unpacked 777.8kB） |
-| 本仓库源码版本 | **0.18.1**（四锚点：`package.json` / README / `docs/agents` / `dsh-plugin.json`） |
-| GitHub | <https://github.com/xuanyuanchumo/dsh-recency-guard>（main；tag `v0.17.0` 已推远端；v0.18.1 tag 随本轮发布） |
-| GitHub Release | <https://github.com/xuanyuanchumo/dsh-recency-guard/releases/tag/v0.17.0>（`isDraft=false`；v0.18.1 随本轮发布） |
+| npm `latest` | **0.20.0**（历史事实；0.20.2 尚未发布） |
+| latest tarball shasum | 以 registry `latest` 为准（不在文档手抄临时 pack 值） |
+| 本仓库源码版本 | **0.20.2**（未发布；四锚点：`package.json` / README / `docs/agents` / `dsh-plugin.json`） |
+| GitHub | <https://github.com/xuanyuanchumo/dsh-recency-guard>（main；历史 tag 保留） |
+| GitHub Release | 历史 Release 保留；0.20.2 发布后补 |
 | 市场条目 | `data/plugins/xuanyuanchumo__dsh-recency-guard.yml`（已收录） |
-| 更新 PR | [PR #14245](https://github.com/awesome-dsh-plugin/awesome-dsh-plugin/pull/14245)（已合并，merged 2026-11-11）；**v0.18.1 描述更新：[PR #14917](https://github.com/awesome-dsh-plugin/awesome-dsh-plugin/pull/14917)**（分支 `update-recency-guard-v0.18.1`，HEAD `eb81773`） |
+| 更新 PR | [PR #14245](https://github.com/awesome-dsh-plugin/awesome-dsh-plugin/pull/14245)（已合并，merged 2026-11-11）；v0.18.1 描述更新：[PR #14917](https://github.com/awesome-dsh-plugin/awesome-dsh-plugin/pull/14917)（merged 2026-11-13）；**0.20.x 描述更新待发布时提交** |
 | 仓库创建时间 | `2026-11-07T07:44:06Z`（满足 1 天门槛） |
 | topics | `crash-recovery`、`deepseek-harness`、`dsh-plugin`、`plugin-guard` |
 | 许可 | MIT |
 
-> npm 与仓库四锚点**已一致**（v0.18.1，2026-11-13）；tag / Release / 市场更新分支均已闭环。
-> 条目不再保留 `tarball:` —— 已发布 npm，预构建安装免 `allowBuilds` 授权；
+> 当前仓库四锚点**已一致**（v0.20.2，2026-12-13）；0.20.2 尚未发布，发布后补 tag / Release /
+> 市场更新分支。条目不再保留 `tarball:` —— 已发布 npm，预构建安装免 `allowBuilds` 授权；
 > registry 映射自动采集，不手写 `npm:` 键。
 
 ## 4.1 v0.18.1 本轮发布计划

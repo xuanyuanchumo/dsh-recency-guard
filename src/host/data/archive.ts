@@ -1,6 +1,7 @@
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import { SCHEMA_VERSION } from './store.ts'
+import { writeFileAtomicSync } from '../core/atomic-sync.ts'
 
 /**
  * 归档重置 —— 「产物归档后重新开始执行，并能以最新的项目事实重跑自举」。
@@ -93,7 +94,13 @@ export function archiveAndReset(
 ): ArchiveResult {
   const stateDir = partitionDir
   const stamp = now.toISOString().replace(/[:.]/g, '-')
-  const archiveRoot = join(stateDir, 'archive', stamp)
+  // 同一毫秒内双击「归档」会算出同一个目录名：第二次 rename 与第一次
+  // 清单互相覆盖，留下一次「看似成功但少了一半产物」的归档。目录名只
+  // 用于人读排序，追加序号不影响 manifest 里的 archivedAt。
+  let archiveRoot = join(stateDir, 'archive', stamp)
+  for (let suffix = 2; existsSync(archiveRoot); suffix += 1) {
+    archiveRoot = join(stateDir, 'archive', `${stamp}-${suffix}`)
+  }
   const archiveDir = join(archiveRoot, 'artifacts')
 
   const entries: ArchiveManifest['entries'] = []
@@ -106,9 +113,16 @@ export function archiveAndReset(
   let journalEvents = 0
   try {
     const raw = readFileSync(join(stateDir, 'state.json'), 'utf8')
-    const state = JSON.parse(raw) as { crashSeq?: number; autoDisabled?: Array<{ name: string }> }
-    crashSeq = state.crashSeq ?? 0
-    autoDisabled = (state.autoDisabled ?? []).map((d) => d.name)
+    const state: unknown = JSON.parse(raw)
+    if (typeof state === 'object' && state !== null) {
+      const shape = state as { crashSeq?: unknown; autoDisabled?: unknown }
+      crashSeq = typeof shape.crashSeq === 'number' && Number.isFinite(shape.crashSeq) ? shape.crashSeq : 0
+      autoDisabled = Array.isArray(shape.autoDisabled)
+        ? shape.autoDisabled
+            .filter((d): d is { name: string } => typeof d === 'object' && d !== null && typeof (d as { name?: unknown }).name === 'string')
+            .map((d) => d.name)
+        : []
+    }
   } catch {
     /* 状态不存在 ⇒ 归档的是一个空守护 */
   }
@@ -159,7 +173,7 @@ export function archiveAndReset(
     summary: { crashSeq, autoDisabled, journalEvents },
   }
   mkdirSync(archiveRoot, { recursive: true })
-  writeFileSync(join(archiveRoot, 'manifest.json'), JSON.stringify(manifest, null, 2), 'utf8')
+  writeFileAtomicSync(join(archiveRoot, 'manifest.json'), JSON.stringify(manifest, null, 2))
 
   // 生成新的空状态：崩溃计数归零，决策清空（不继承旧结论）。
   resetArtifacts(stateDir, now)
@@ -178,15 +192,13 @@ export function resetArtifacts(stateDir: string, now = new Date()): void {
   mkdirSync(join(stateDir, 'backups'), { recursive: true })
   // T15-03：重置产物同样带 schemaVersion —— 「重置」不该写出一个
   // 读取端需要靠「缺字段」来猜版本的文件（缺字段路径只为兼容旧文件保留）。
-  writeFileSync(
+  writeFileAtomicSync(
     join(stateDir, 'decision.json'),
     JSON.stringify({ schemaVersion: SCHEMA_VERSION, capturedAt: now.toISOString(), suspects: [], disable: [], reason: 'none' }, null, 2),
-    'utf8',
   )
-  writeFileSync(
+  writeFileAtomicSync(
     join(stateDir, 'state.json'),
     JSON.stringify({ schemaVersion: SCHEMA_VERSION, bootMarker: null, crashSeq: 0, autoDisabled: [], stabilized: false, restored: [] }, null, 2),
-    'utf8',
   )
 }
 
@@ -202,8 +214,10 @@ function directoryBytes(dir: string): number {
   for (const name of names) {
     const path = join(dir, name)
     try {
-      const info = statSync(path)
-      total += info.isDirectory() ? directoryBytes(path) : info.size
+      // lstat：symlink 不跟随。归档目录里出现指向父目录的链接时，
+      // statSync 会跟进去递归，把「统计字节数」变成无限循环。
+      const info = lstatSync(path)
+      total += info.isDirectory() ? directoryBytes(path) : info.isSymbolicLink() ? 0 : info.size
     } catch {
       continue
     }
@@ -234,6 +248,13 @@ export function listArchives(
         onUnsupportedVersion?.(dir, manifest.schemaVersion)
         continue
       }
+      if (
+        typeof manifest?.archivedAt !== 'string' ||
+        typeof manifest?.reason !== 'string' ||
+        !Array.isArray(manifest?.entries)
+      ) {
+        continue
+      }
       out.push({
         dir,
         archivedAt: manifest.archivedAt,
@@ -262,6 +283,7 @@ export function readArchiveManifest(archiveDir: string): ArchiveManifest | null 
     // 这里没有 Store 可写 journal，留痕由调用方（`listArchives` 的回调 /
     // Guard.archives）负责；`readArchiveManifest` 只保证「不误读」。
     if (parsed?.schemaVersion !== undefined && parsed.schemaVersion !== SCHEMA_VERSION) return null
+    if (typeof parsed?.archivedAt !== 'string' || typeof parsed.reason !== 'string' || !Array.isArray(parsed.entries)) return null
     return parsed
   } catch {
     return null

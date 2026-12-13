@@ -1,11 +1,14 @@
-# 架构与设计（dsh-recency-guard v0.20.0）
+# 架构与设计（dsh-recency-guard v0.20.2）
 
 > 版本说明：§0 记 v0.13 的三条设计纪律；§1–§15 是 0.7–0.12.1 的决策链与实测记录，
 > **原文保留**（标题里的历史版本号是事件编号，不是当前版本）。v0.14 / v0.15 的变更以
 > README 的版本记录与 git 历史为准（误伤闭环 / 贝叶斯 / 预防性指标 / 变异测试；
 > 两层目录重构与边界契约）。v0.16.0 的发布面收口见 §16，确定性冲突证据 / 贪心最小隔离 /
 > 可写 rescue / 客户端可空契约见 §17；v0.17.0 的研究闭环状态（RQ1–RQ4：机制 / 生产消费 /
-> 验证 / 诚实边界）见 §18，技术债逐条状态见 [tech-debt.md](./tech-debt.md)。
+> 验证 / 诚实边界）见 §18，技术债逐条状态见 [tech-debt.md](./tech-debt.md)；v0.18 的级联刹车 /
+> 执行记录见 §19–§20，v0.19 的命令窗口显示与三条诚实边界见 §21，v0.20 的热重载闭环见 §22，
+> v0.20.1 的崩溃归因与刹车状态机修复见 §23，v0.20.2 的现场保护 / runtime stamp /
+> 启动窗口 / 四态执行记录见 §24。
 
 ## 0. v0.13 的关键变化（先读这段）
 
@@ -1086,8 +1089,10 @@ crash-detected…）与**状态机迁移**（stage 轨迹）。但两者都不�
 可选，旧调用方/测试夹具缺省为空数组 ⇒ 快照给出空数组，不构造假记录）。
 面板生命周期卡新增「执行操作记录」区块，由纯函数 `stepRows` 投影：
 
-- **三态诚实表达**：成功（ok + 耗时）、失败（failed + 原因摘要）、
+- **四态诚实表达**：成功（ok + 耗时 + 摘要）、失败（failed + 原因摘要）、
+  按判据跳过（skipped：如 reload refused/unavailable，不是失败也不是「做了」）、
   执行中（running、无耗时、无结果）——「还在跑」与「跑完了」是两回事；
+  成功步骤同样保留 `reason`，执行记录不只回答「成没成」，也回答「做了什么」；
 - **数据层不截断**：投影消费调用方传入的完整数组；截尾（slice(-12)）
   是调用方的显示策略，投影层保持全量；
 - **与迁移列表互补**：迁移回答「状态到哪了」，步骤回答「每次执行做了什么」——
@@ -1173,9 +1178,157 @@ AbortController 能取消**传输**，未必能阻止已 resolve 的 promise 的
 | 面板注册 | `window.__RECENCY_GUARD__.registered === true`、`skipped === null`、`error === null` | ✅ 面板已注册 |
 | **命令窗口卡片注册** | `window.__RECENCY_GUARD_TOOLVIEW__.count === 1`、`error === null` | ✅ keyed slot 命中 |
 | 卡片样式 | `#rg-toolview-css` 在 DOM 内、含 5 类结构、只用 `--dsw-alias-*`、无裸 `var()` | ✅ 语义令牌合规 |
-| 面板内容 | 5 个分组 / 17 张卡 / 22 节点 124 边 / 图谱 18 个工具控件 / 小地图 / 3 组图例 | ✅ 完整渲染 |
+| 面板内容 | 5 个分组 / 16 张卡 / 25 节点 54 边 / 图谱 18 个工具控件 / 小地图 / 3 组图例 | ✅ 完整渲染 |
 | **产物新鲜度上屏** | 诊断卡显示「产物新鲜度：产物与源码一致」 | ✅ 新字段生效 |
 | 退避上屏 | 状态条「每 15 秒轮询 · 数据稳定，已放慢刷新」 | ✅ 自适应退避生效 |
 | 图谱交互 | 点节点 ⇒ 详情侧栏打开（类型/引用/度数/影响面上游 0 · 下游 17 / 7 个消费方 / 居中定位） | ✅ 可交互 |
 | 面板健康 | 无错误边界（`.rg-error-boundary`）、无降级提示（`.rg-notice-degraded`） | ✅ 无降级 |
 | 崩溃检测 | 沙箱首个进程被强杀 ⇒ journal `crash-detected`（哨兵缺席通道）+ `abnormalExitSeq=1` + 刹车判据「观察中 1/2 轮，不动手」 | ✅ 双通道 + 概率证据不误伤 |
+
+## 22. v0.20.0：热重载闭环（guard.govern.reload）
+
+热重载不是「再调一次 apply」，而是三个独立判据的合取：
+
+1. **产物是否过期**（`build-freshness.ts`）：dist 构建指纹 + `src/**` 最新 mtime；
+   `stale:null` = 发布态无源码可比，绝不报「正常」。
+2. **运行实例是否已是最新**（`revision`）：apply 时把本实例的 dist revision 写进
+   内存 + 分区旁路文件 `running-revision.json`（TTL 24h），reload 前比对当前 dist。
+3. **宿主是否提供 HMR**（`probeHmr`）：可选探测，绝不硬 `inject`；headless 下
+   `unavailable` 且**零写入**。
+
+执行顺序不可交换：**探测 → 判据 → 落 in-flight → 触发**。先触发再写，实例被替换后
+就没有任何进程能记录「请求过重载」，史账会显示成「什么都没发生」。
+`reload-history.json` 用 `in-flight → reloaded/failed/refused` 状态机跨实例握手，
+FIFO 50；损坏先备份 `.corrupt` 再重建。
+
+闭环缺口在 v0.20.1 补齐：`reload` 早就有工具 action 与 POST 路由，但面板没有入口、
+`reloadView()` 零消费。现在面板有「重载插件」按钮（跨分区查看时禁用），
+`status.reload` 与面板共用同一个 `reloadView()` 投影，工具/路由/面板三面同源。
+
+## 23. v0.20.1：崩溃归因与刹车状态机的闭环修复
+
+### 23.1 一次崩溃为什么会记到下一次启动头上
+
+真机 journal 的顺序是：
+
+```
+note  dsh 启动 pid=28104
+...   （进程崩溃，退出处理器写 crash-detected）
+note  dsh 启动 pid=39820
+crash-detected  上次运行以退出码 N 结束（启动于 <pid=28104 的启动时刻>）
+```
+
+旧 `deriveObservations` 只看「当前最近一次启动」，读到第二条 `crash-detected` 时
+当前指针已经是 pid=39820 ⇒ **新启动被标成崩溃**，真正崩溃的 pid=28104 没有记录。
+连带后果：`crashPressure`、`confirmRounds` 的连续轮次、恢复耗时全部偏移一轮。
+
+修复分三层，任何一层单独存在都不够：
+
+1. **写端加锚点**：退出处理器、启动补写、异常终止三条路径都写 `pid`；
+   异常终止另写 `startedAt`（来自 bootMarker）。
+2. **读端四级归因**：pid 精确匹配 → 事件 `at`（哨兵死亡时刻）之前最近启动 →
+   detail「启动于 <ISO>」精确匹配 → 事件时刻之前最近启动。前三级是精确的，
+   第四级只服务老 journal 的退出时记录（`t` 就是崩溃时刻，最近启动正是本次）。
+3. **同一次崩溃双记录去重**：可靠时刻（带 exitCode 的哨兵 `at`）优先；
+   后续的检测时刻不得覆盖。异常终止没有可靠死亡时刻 ⇒ `crashTimeReliable:false`，
+   **不参与** Weibull 形状与恢复耗时（检测时刻是下次启动，不是死亡时刻）。
+
+`recoveryMs` 的定义同步收紧：只有「可靠死亡时刻 → 下一次启动，且下一轮最终没有
+崩溃」才给样本；下一轮又崩说明没有恢复到稳定态，按不可判定处理，绝不补 0。
+
+### 23.2 级联刹车：名单不能只剩 head
+
+刹车轮（升级步数用满）的决策文件只保留头号嫌疑，这是对的（守护行只该拦一个）。
+但 `state.autoDisabled` 若也替换成「仅 head」，此前几轮已自动关闭的插件就从状态里
+消失：回滚看不到它们、无法恢复，插件实际仍禁用，面板却查不到。
+
+修复后的不变式：
+
+- 刹车轮 **保留完整 autoDisabled**，并把 head 显式写进 `rollbackPrime`；
+- 回滚只信 `rollbackPrime`（其次当前决策 `disable[0]`，最后名单第一个），
+  不再从名单末尾猜；
+- 回滚成功后清 `rollbackArmed` / `rollbackPrime` **并清零 `crashSeq` /
+  `abnormalExitSeq`**——否则下一轮崩溃立即再次触发刹车，用户看到「回滚了马上又关回去」；
+- `restore` 的首要嫌疑取名单**第一个**（写入顺序是 head 在前、次级追加），
+  旧实现取最后一项，稳定后会把真正的 head 放回来，崩溃循环复发；
+- `publishDecisionOnCrash` 不再用崩溃前读到的 `...state` 覆盖写：重新读最新状态，
+  否则刚写入的 `lastRecoveryVerdict` 被旧值盖掉。
+
+### 23.3 配置与数据的边界
+
+- `enabled=false` 的契约是「只记录、不关闭」：`recover()` 在总开关关闭时直接返回
+  `terminatedBy:'disabled'`，异常终止通道也不再置刹车标记。旧实现只 gate 了崩溃
+  退出路径，手动 recover / 异常终止仍会关插件。
+- `snapshot.json` 同步写改原子提交；读坏时保留 `.corrupt`、写 degraded note、
+  **跳过本轮 install/update diff**，只重建基线。旧实现静默返回 `{}`，下一次 diff
+  会把所有已装 bundle 当成新安装，污染 recency 排名。
+- `pruneVersionedBackups` 对 `retain<0` 会 `slice(0, length+1)` 删光全部备份；
+  现在至少保留 1 份，配置入口也做整数钳制。
+- 面板一次读 1000 行 journal 后把同一份结果传给排名/观测/风险/校准/预防性读数，
+  旧实现每 5 秒轮询重复读 4 次；`recentEventsFloor` 改用 journal 窗口长度，
+  不再把 1000 条窗口谎报成 16 条。
+
+## 24. v0.20.2：从「能算」到「边界可证」
+
+这一轮的主线不是新增能力，而是给已有 25 项能力补上**失败面的闭环**：
+坏输入、同版本更新、PID 复用、重启窗口、危险动作确认。全部改动遵守
+「不伪造事实」：读不出就说读不出，没执行就标跳过。
+
+### 24.1 同版本本地改动：runtime stamp
+
+`link:` / `file:` / `workspace:` / 相对路径安装时，`package.json` 版本号不变，
+但 `dist` 可能已经重建。只比较版本会让这类更新完全不可见。
+
+- `GuardState.bundleStamps` 记录本地依赖的轻量指纹：
+  `package.json` + 入口文件 + `dist`/`lib` 下 JS 产物的 `mtime|bytes|count`；
+- 指纹变化写 `kind:'update'`、`evidence:'runtime-stamp'`，detail 明确说
+  「同版本本地产物变化」，不与真正的版本升级混淆；
+- **首次见到某本地包只建基线**，不伪造一条 update；远程 npm 包不做全量 stat
+  （启动路径成本不可接受）；算不出指纹时写 degraded note，不阻断版本 diff。
+
+局限写在 [research/06](../research/06-应用场景与泛化.md)：这是轻量指纹，不是内容
+哈希；只覆盖本地依赖；同字节数、同 mtime 的极端改写仍可能漏检。
+
+### 24.2 磁盘输入：先校验形状，再谈语义
+
+守护读的都是「上次进程留下的文件」：可能被手改、被半截写、被旧版本写过。
+v0.20.2 的统一纪律是**先校验形状，再解释语义；坏形状按无此事实降级并留痕**。
+
+- state / decision / verdict / suspect evidence：逐字段归一化；证据字段不完整
+  时整条丢弃，绝不补 0 造出「低风险」的假证据；
+- snapshot：数组/标量/嵌套对象按 `invalid-shape` 记 corruption，返回空基线；
+  成功重写后清除对应的 corruption 标记（`.corrupt` 现场与 journal note 保留）；
+- journal：非对象行跳过；缺 `t` 的对象行**保留**并补空串（崩溃证据比时间戳完整
+  更重要），同时计入 malformed；
+- reload 历史 / 共现存储 / 归档 manifest / 备份 / 指针：坏条目过滤或整份拒绝，
+  `decisionPath` 拒绝 `..`、反斜杠、盘符与绝对路径；
+- 路径：依赖名分段校验、`staysInside` 包含判断、分区键 16 位小写 hex；
+  `bin/rescue.mjs` 的 `--project` / `--bundle` 同样校验，越界直接 exit 3；
+- 写：哨兵、state、decision、归档 manifest/reset 统一 `writeFileAtomicSync`
+  （唯一临时名 + 循环写满 + fsync + rename）。
+
+### 24.3 启动窗口与 PID 复用
+
+- 退出哨兵在 Guard 构造后、任何 `await`/effect 之前安装：apply 期间被强杀也能
+  留下「未干净退出」的证据；
+- 启动记录提前到任何异步 effect 之前，失败只 warn，不让观测拖死宿主；
+- 哨兵**先不消费**：等 `reconcileCrashedState` 的 state 对账成功落盘后才清；
+  若对账失败/再崩，下一轮按 `(at,pid,exitCode)` 幂等重试；
+- **文件存在就是现场**：`crashed` 形状坏（半截写）时 `readSentinel` 返回 null，
+  但 boot 仍按「崩溃轮」对账、对账成功后消费；否则一份坏哨兵会永久留在目录里，
+  每轮都被当成「无哨兵」跳过；`rescue status` 对坏哨兵返回 exit 2；
+- `observations.byPid` 从单值改为多值：同一个 pid 可被复用；归因按
+  `startedAt` 精确匹配 → 同 pid 崩溃前最晚启动 → 无有效崩溃时刻取最后一条；
+- 同 pid 但 marker 启动时刻早于当前进程 ⇒ 判 `pidReused`（异常终止），
+  不再误判成 self-reload；`markCrashedSync` 保留真实启动时刻，年龄不再恒 0。
+
+### 24.4 执行记录与危险动作确认（体验闭环）
+
+- `StepSpan` 增加 `skipped`，执行记录从三态变四态：成功 / 失败 / 已跳过 /
+  执行中；成功步骤也保留 `reason`（此前只在失败时写，UI 全是「无摘要」）；
+- reload 的 `refused` / `unavailable` 标「已跳过」而不是「失败」——按判据没做
+  不是错误，摘要仍说明判据；
+- reload / archive 不再使用原生 `confirm`：DSH 内置 WebView 里它会挂起页面脚本
+  （自动化探针 `DEADLINE_EXCEEDED`）。改为 `role="alertdialog"` 的内联确认条，
+  取消只清状态、零副作用；`tests/client/panel-confirm.test.ts` 静态钉住
+  「源码不再出现原生 confirm」。

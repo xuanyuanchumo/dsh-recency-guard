@@ -112,6 +112,13 @@ export function GuardPanel(props: GuardPanelProps): ReactElement {
   const [locateRequest, setLocateRequest] = useState<{ id: string; nonce: number } | null>(null)
   /** 请求查看的分区（null = 跟随当前分区）。 */
   const [requestedKey, setRequestedKey] = useState<string | null>(null)
+  /**
+   * 待确认的危险动作（reload / archive）。
+   *
+   * 不用原生 confirm 对话框：它会冻结宿主 WebView（自动化探针也点不动），
+   * 且无法用主题/键盘可达性统一处理。确认条是面板内联 UI，取消零副作用。
+   */
+  const [pendingAction, setPendingAction] = useState<{ action: 'reload' | 'archive'; reason: string } | null>(null)
   /** 数据面实际返回的分区与请求不一致时的诚实提示。 */
   const [partitionMismatch, setPartitionMismatch] = useState<{ requested: string; actual: string } | null>(null)
   /**
@@ -352,13 +359,18 @@ export function GuardPanel(props: GuardPanelProps): ReactElement {
    */
   const runAction = useCallback(
     async (action: PanelAction, payload: Record<string, unknown> = {}): Promise<void> => {
+      // 任何动作开始都收起未确认的危险动作条：避免「确认条还挂着，用户已经点了别的动作」。
+      setPendingAction(null)
+      // 跨分区查看是**只读**语义：动作只作用于宿主当前分区，按钮若可点，
+      // 用户会以为在操作正在查看的分区（危险且误导）。UI 禁用是第一道，
+      // 这里是第二道（快捷键/程序化调用也拦）。
+      if (requestedKey !== null) {
+        setFailure(t('partitions.actionsDisabled'))
+        return
+      }
       setBusy(true)
       try {
-        const inspectingOther = requestedKey !== null
-        const body =
-          !inspectingOther && snapshot?.revision
-            ? { ...payload, expectedRevision: snapshot.revision }
-            : payload
+        const body = snapshot?.revision ? { ...payload, expectedRevision: snapshot.revision } : payload
         const result = await props.postAction(action, body)
         if (!result.ok) {
           // conflict 是机器可读判别（不挂 reason 文案 —— 文案会改，分支不能跟着坏）。
@@ -483,26 +495,66 @@ export function GuardPanel(props: GuardPanelProps): ReactElement {
           <button type="button" className="rg-button" onClick={() => void load(requestedKey)} disabled={busy}>
             {t('panel.refresh')}
           </button>
-          <button type="button" className="rg-button" onClick={() => void runAction('recover')} disabled={busy}>
+          <button
+            type="button"
+            className="rg-button"
+            onClick={() => void runAction('recover')}
+            disabled={busy || requestedKey !== null}
+          >
             {t('panel.recover')}
           </button>
           {/* v0.11：restore 补齐面板动作面 —— 工具早有此动作，路由此前缺失。 */}
-          <button type="button" className="rg-button" onClick={() => void runAction('restore')} disabled={busy}>
+          <button
+            type="button"
+            className="rg-button"
+            onClick={() => void runAction('restore')}
+            disabled={busy || requestedKey !== null}
+          >
             {t('panel.restore')}
+          </button>
+          {/* v0.20.1：reload 能力此前只有工具/路由，面板没有入口，
+              `reloadView()`（HMR 探测 + 重载历史）零消费。 */}
+          <button
+            type="button"
+            className="rg-button"
+            onClick={() => setPendingAction({ action: 'reload', reason: t('panel.reloadDefaultReason') })}
+            disabled={busy || requestedKey !== null}
+          >
+            {t('panel.reload')}
           </button>
           <button
             type="button"
             className="rg-button rg-button-danger"
-            onClick={() => {
-              if (typeof window !== 'undefined' && !window.confirm(t('panel.archiveConfirm'))) return
-              void runAction('archive', { reason: t('panel.archiveDefaultReason') })
-            }}
-            disabled={busy}
+            onClick={() => setPendingAction({ action: 'archive', reason: t('panel.archiveDefaultReason') })}
+            disabled={busy || requestedKey !== null}
           >
             {t('panel.archive')}
           </button>
         </div>
       </header>
+
+      {/* 危险动作确认条：面板内联，不用原生 confirm（原生对话框会冻结 WebView）。 */}
+      {pendingAction !== null && (
+        <div className="rg-confirm" role="alertdialog" aria-label={t('panel.confirmTitle')}>
+          <p>
+            {pendingAction.action === 'reload' ? t('panel.reloadConfirm') : t('panel.archiveConfirm')}
+          </p>
+          <button
+            type="button"
+            className={pendingAction.action === 'archive' ? 'rg-button rg-button-danger' : 'rg-button'}
+            onClick={() => {
+              const pending = pendingAction
+              setPendingAction(null)
+              void runAction(pending.action, { reason: pending.reason })
+            }}
+          >
+            {t('panel.confirm')}
+          </button>
+          <button type="button" className="rg-button" onClick={() => setPendingAction(null)}>
+            {t('panel.cancel')}
+          </button>
+        </div>
+      )}
 
       {/* 分区提示：切换查看 ≠ 切换数据面。宿主不支持时必须说出来。 */}
       {conflictNotice && (

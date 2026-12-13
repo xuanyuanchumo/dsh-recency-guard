@@ -35,7 +35,17 @@ export function abnormalExitEvents(verdict: AbnormalExitVerdict): JournalEvent[]
     // （store / observations 的 FlowAction / 流动映射 / 面板着色四处）。
     // 新开一个 kind 而漏改任一处，这条事实就在事件流里静默消失。
     // 「没有退出码」写进 detail，而不是伪造一个 0。
-    return [{ kind: 'crash-detected', detail: verdict.abnormalDetail, exitCode: null, signal: 'unobserved' }]
+    return [
+      {
+        kind: 'crash-detected',
+        detail: verdict.abnormalDetail,
+        exitCode: null,
+        signal: 'unobserved',
+        // v0.20.1：归因锚点（被崩的是上一轮 pid，不是当前启动）。
+        ...(verdict.previousPid === null ? {} : { pid: verdict.previousPid }),
+        ...(verdict.previousStartedAt === null ? {} : { startedAt: verdict.previousStartedAt }),
+      },
+    ]
   }
   if (verdict.concurrentDetail !== null) {
     return [{ kind: 'note', detail: verdict.concurrentDetail }]

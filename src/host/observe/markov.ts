@@ -13,10 +13,9 @@
  *
  * ## 诚实边界（本插件铁律）
  *
- * 样本不足（迁移数 < 阶段数下限）或无法收敛 ⇒ `defined:false`（null），
- * 绝不把「无数据」当「确定性分布」。行和为 0 的孤立阶段（从未迁出）
- * 不参与平稳分布归一 —— 用它自己的自环概率 1 处理（吸收态语义），
- * 但在 label 里如实说明「无迁出样本」。
+ * 样本不足（迁移数 = 0）⇒ `stationary:null`；幂法未在 200 轮内收敛时
+ * **保留最后一次迭代值**但 `converged:false`（面板据此标注「未收敛」，绝不
+ * 把它当成收敛分布）。把未收敛值丢掉会让排障时看不到「迭代到哪了」。
  *
  * ## 复杂度
  *
@@ -53,7 +52,7 @@ export interface MarkovRow {
 export interface MarkovAnalysis {
   /** 转移计数矩阵（含行合计）。 */
   rows: MarkovRow[]
-  /** 平稳分布（幂法收敛后；未收敛或样本不足为 null —— 不猜）。 */
+  /** 平稳分布（幂法结果；样本为 0 时 null。`converged:false` = 最后一次迭代值，仅供诊断）。 */
   stationary: Record<string, number> | null
   /** 平稳分布是否收敛（‖π_{k+1}−π_k‖∞ < ε）。 */
   converged: boolean

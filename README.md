@@ -1,13 +1,14 @@
 # dsh-recency-guard
 
-**v0.20.0** · [GitHub](https://github.com/xuanyuanchumo/dsh-recency-guard) · [问题反馈](https://github.com/xuanyuanchumo/dsh-recency-guard/issues) · MIT · 收录于 [awesome-dsh-plugin](https://github.com/awesome-dsh-plugin/awesome-dsh-plugin)（`category: security`）
+**v0.20.2** · [GitHub](https://github.com/xuanyuanchumo/dsh-recency-guard) · [问题反馈](https://github.com/xuanyuanchumo/dsh-recency-guard/issues) · MIT · 收录于 [awesome-dsh-plugin](https://github.com/awesome-dsh-plugin/awesome-dsh-plugin)（`category: security`）
 
 > DeepSeek Harness 的**插件崩溃恢复守护**：记录第三方 / 实验性插件的安装与更新时序并备份配置；
 > 崩溃后的**下一次启动之前**，把最近更新的嫌疑插件挡在门外；稳定启动后，再把非首要嫌疑放回来。
 >
-> 版本基线（2026-11-14，北京时间）：**0.20.0**。版本四锚点（`package.json` / 本 README /
-> `docs/agents/` / [`dsh-plugin.json`](dsh-plugin.json)）一致。
-> 测试分四层，当前 **96/96 全绿**（Core 47 / Host 10 / Client 29 / Contract 10）。
+> 版本基线（2026-12-13，北京时间）：**0.20.2**（未发布；npm `latest` 仍为 0.20.0）。版本四锚点
+> （`package.json` / 本 README / `docs/agents/` / [`dsh-plugin.json`](dsh-plugin.json)）一致，
+> 派生锚点 `package-lock.json` 已同步。
+> 测试分四层，当前 **101/101 全绿**（Core 49 / Host 11 / Client 30 / Contract 11；以 `npm test` 输出为准）。
 
 ---
 
@@ -51,12 +52,11 @@ dsh plugin --profile <profile名> add dsh-recency-guard
 锁定版本：
 
 ```bash
-dsh plugin --profile <profile名> add dsh-recency-guard@0.20.0
+dsh plugin --profile <profile名> add dsh-recency-guard@latest
 ```
 
-> 版本对应：本 README 描述 **0.20.0**；npm `latest` 已发布为 **0.20.0**
-> （2026-11-14，shasum `88deda1c795112ff1228f1ec18e161edd25ac69a`，registry 实况回读），
-> 可直接安装。shasum/日期这类「发布后才存在的事实」一律以
+> 版本对应：本 README 描述 **0.20.2**（开发中，尚未发布）；npm `latest` 仍为 **0.20.0**
+> （2026-11-14 发布）。发布后 shasum/日期这类「发布后才存在的事实」一律以
 > [registry](https://registry.npmjs.org/dsh-recency-guard/latest) 为源，
 > 不手抄——v0.19.0 曾因手抄本地 pack 的临时 shasum 造成 README 漂移，已修。
 > 版本纪律见 [`docs/agents/conventions.md`](docs/agents/conventions.md) §6。
@@ -67,7 +67,8 @@ dsh plugin --profile <profile名> add dsh-recency-guard@0.20.0
 备好（[`docs/market-submission.md`](docs/market-submission.md)）：一个条目文件、`category: security`。
 **当前状态：条目已收录并合并（PR #14245，merged 2026-11-11）；v0.18.1 描述更新已合并
 [PR #14917](https://github.com/awesome-dsh-plugin/awesome-dsh-plugin/pull/14917)（merged 2026-11-13）。
-v0.20.0 新特性（热重载闭环 / fsync 原子写 / 域图例）的条目描述更新随 0.20.0 发布提交。**
+v0.20.x 的条目描述更新（热重载闭环 / 崩溃归因修复 / 面板 reload 入口 / v0.20.2 现场保护与形状校验）
+待 0.20.2 发布时一并提交，不在未发布前宣称已上线。**
 可在 dsh 的 **Plugins → Discover** 或 dsh-market 中搜索 `recency-guard` 安装。
 
 ### 手动 / 本地源码（开发）
@@ -153,7 +154,7 @@ dsh plugin --profile <profile名> add link:/绝对路径/dsh-recency-guard
 | 可交互能力图谱 | 节点 / 边 / 缺口 / 小地图 | [`GuardGraph.tsx`](src/client/graph/GuardGraph.tsx)、[`graph-interaction.ts`](src/client/graph/graph-interaction.ts) | [`graph-model.test.ts`](tests/client/graph-model.test.ts)、[`graph-focus.test.ts`](tests/client/graph-focus.test.ts)、[`graph-keyboard.test.ts`](tests/client/graph-keyboard.test.ts) |
 | 项目隔离 | 隔离卡 + `?partition=<key>` | [`isolation.ts`](src/host/core/isolation.ts) | [`isolation-journey.test.ts`](tests/host/isolation-journey.test.ts)、[`isolation-parallel.test.ts`](tests/host/isolation-parallel.test.ts) |
 | 归档与重置 | `archive` / `archives` | [`archive.ts`](src/host/data/archive.ts) | [`core.test.ts`](tests/unit/core.test.ts)、[`resilience-fallback.test.ts`](tests/unit/resilience-fallback.test.ts) |
-| 工具 `recency_guard`（8 个 action） | 命令窗口卡片与文本 | [`tool-registration.ts`](src/host/surface/tool-registration.ts)、[`tool-dispatch.ts`](src/host/surface/tool-dispatch.ts)、[`tool-render.ts`](src/host/surface/tool-render.ts) | [`tool.test.ts`](tests/host/tool.test.ts)、[`display-truncation.test.ts`](tests/host/display-truncation.test.ts) |
+| 工具 `recency_guard`（9 个 action） | 命令窗口卡片与文本 | [`tool-registration.ts`](src/host/surface/tool-registration.ts)、[`tool-dispatch.ts`](src/host/surface/tool-dispatch.ts)、[`tool-render.ts`](src/host/surface/tool-render.ts) | [`tool.test.ts`](tests/host/tool.test.ts)、[`display-truncation.test.ts`](tests/host/display-truncation.test.ts) |
 | 写动作乐观并发（409 不执行） | 面板冲突提示 | [`change-guard.ts`](src/host/core/change-guard.ts)、[`routes.ts`](src/host/surface/routes.ts) | [`change-guard.test.ts`](tests/unit/change-guard.test.ts)、[`routes.test.ts`](tests/host/routes.test.ts)、[`api-conflict.test.ts`](tests/client/api-conflict.test.ts) |
 | 能力清单双向比对 | 能力缺口卡 | [`capability-specs.ts`](src/host/capability/capability-specs.ts) | [`capability.test.ts`](tests/contract/capability.test.ts) |
 | 离线逃生 CLI | 宿主起不来时查现场 / 止血 / 回插 | [`rescue.mjs`](bin/rescue.mjs) | [`rescue-cli.test.ts`](tests/unit/rescue-cli.test.ts) |
@@ -176,8 +177,9 @@ dsh plugin --profile <profile名> add link:/绝对路径/dsh-recency-guard
   渲染层诚实降级，不把面板整块打进错误边界（契约测试
   [`panel-snapshot-nullability.test.ts`](tests/contract/panel-snapshot-nullability.test.ts) 守护）。
 - **折叠记忆**：折叠态存 `localStorage` 的 `recency-guard-collapsed`，读取失败退化为全展开，不抛异常。
-- **动作**：恢复非嫌疑插件、重新启用某个插件、归档重置 —— 都携带快照的 `revision`；
-  过期返回 **409 且动作不执行**，面板提示重读后再决定。
+- **动作**：恢复非嫌疑插件、重新启用某个插件、归档重置、重载插件 —— 都携带快照的 `revision`；
+  过期返回 **409 且动作不执行**，面板提示重读后再决定。查看其它分区时动作按钮**禁用**
+  （动作只作用于宿主当前分区，避免「以为在操作正在看的分区」）。
 - **滚动**：面板自己滚（`height:100% + min-height:0 + overflow-y:auto`），页面不被撑高。
 - **真机视觉验收**：卡片标题单行；数据流 4 步完整；面板已无渲染崩溃 ——
   此前 `intervals.cv=null` 会让整块白屏，现由客户端可空视图 + 契约测试钉住（见上）。
@@ -186,7 +188,7 @@ dsh plugin --profile <profile名> add link:/绝对路径/dsh-recency-guard
 
 - **缩放**：`Ctrl/⌘ + 滚轮`（指针为锚），或工具栏 `+` / `-`；普通滚轮滚面板，不吞手势。
 - **默认 fit-all**：首帧优先铺满全图；内容多时文字会偏小，可点工具栏「放大视图」。
-  22 节点规模下首帧会自动放大到可读比例。
+  25 节点规模下首帧会自动放大到可读比例。
 - **放大视图**：高度按**像素**（不是 `vh`），窗口变化不挤压图形；收起后**保留缩放**，
   不把用户视角打回默认。
 - **平移 / 拖拽**：拖画布平移；拖节点做**用户叠加层**位移，数据轮询不会重置它。
@@ -224,6 +226,7 @@ dsh plugin --profile <profile名> add link:/绝对路径/dsh-recency-guard
 | `backups` | — | 配置备份清单（含版本时间线） |
 | `archive` | `reason?` | 归档当前产物并重置（先写审计行，再执行） |
 | `archives` | — | 历史归档清单（带 manifest 摘要） |
+| `reload` | `reason?`、`force?` | 请求本插件热重载；`force=true` 跳过「产物已过期 / 实例已最新」两类拒绝（测试用） |
 
 所有写 action 在执行**之前**先落一条审计行（`kind: note` + 结构化 `audit{actor,action,justification}`）；
 审计写失败不阻塞动作。读 action 不写日志。
@@ -406,11 +409,11 @@ npm install
 npm run build           # esbuild 双产物：dist/index.js（宿主）+ dist/client.js（客户端）
 npx tsc --noEmit        # 类型
 npm run lint            # 类型 + 未使用符号
-npm test                # 分层运行器：Core 46 / Host 10 / Client 29 / Contract 10 = 95
+npm test                # 分层运行器：Core 49 / Host 11 / Client 30 / Contract 11 = 101
 npm run extract-runtime # Host 层测试前置（runtime/ 缺失时先解出）
 ```
 
-- 当前基线：`npm test` **95/95 通过**、`npx tsc --noEmit` 0 错误（2026-11-13 实测）。
+- 当前基线：`npm test` **101/101 通过**、`npx tsc --noEmit` 0 错误（2026-12-13 实测）。
 - 验证顺序固定：**build → typecheck → lint → test**，全部零错误才算完成。
 - 文档体系与写码纪律见 [`docs/agents/`](docs/agents/README.md)；
   发布 / 升级 / 热重载见 [`docs/agents/update-guide.md`](docs/agents/update-guide.md)。
@@ -421,6 +424,9 @@ npm run extract-runtime # Host 层测试前置（runtime/ 缺失时先解出）
 
 | 版本 | 一句话 |
 | --- | --- |
+| **0.20.2**（2026-12-13，未发布） | **现场保护与读取边界**：`rescue restore` 对 `applied` 记录校验 `currentHash === afterHash`，拒绝抹掉 apply 后的外部改动；record/分区键/bundle 名形状校验；同版本本地 `link:` 改动用 runtime stamp 记录 `update`；state/decision/snapshot/journal/cooccurrence/reload/归档/备份/指针文件全链路形状校验，指针 `decisionPath` 拒绝 `..`/反斜杠/盘符；坏请求体回 400 不再执行默认动作；哨兵/state/decision/归档重置改 fsync 原子写；启动哨兵提前安装、对账后消费；损坏/坏形状的 `crashed` 哨兵仍按崩溃现场处理、对账后消费；同 pid 旧 marker 按 PID 复用识别，崩溃年龄保留真实启动时刻。**体验**：执行记录四态（成功/失败/已跳过/执行中）且成功步骤保留摘要；reload/archive 改面板内联确认条，消除原生 confirm 冻结 WebView；`rescue status` 按 pid 存活三态解释 boot 标记，不再把运行中进程误报成「没走干净退出」。 |
+| **0.20.1**（2026-12-13，未发布） | **崩溃归因修复**：`crash-detected` 带 pid/启动时刻，观测层按 pid → `at` → 「启动于 …」→ 事件前最近启动四级归因，不再把下一次启动误标成崩溃；同一次崩溃的退出时 + 启动时双记录去重；`recoveryMs` 只在「可靠死亡时刻 → 下一次未再崩溃」时给样本。**闭环修复**：级联刹车保留完整 autoDisabled 名单并记录 `rollbackPrime`，回滚后计数清零；`restore` 以名单第一个为首要嫌疑；`enabled=false` 全路径只记录不关闭；工具 `reload.force` 真正透传；面板新增 reload 入口 + 跨分区动作禁用；快照原子写 + 读坏保留 `.corrupt`；`retain` 负数钳制；面板/status 单次读 journal。 |
+| **0.20.0**（2026-11-14） | 热重载闭环（`guard.govern.reload`：freshness/ revision 判据 + HMR 三态降级 + 跨实例握手史账）、fsync 原子写、图谱域图例；工具/路由各补 reload 入口 |
 | **0.19.0**（2026-11-13） | **命令窗口显示根修复**：client 半部注册 `tool.call.toolview` keyed slot（内置 Web Client 不消费 `presentCall`/`presentResult`，此前工具调用退化成 generic 行），自带标题/状态/事实/明细折叠的终端卡；**ANSI 序列级剥离**（逐码点剥除会把 `[31m` 留成可见负载）；**产物新鲜度上屏**（「我跑的到底是哪份代码」：一致/已过期/无法判定三态 + 构建指纹）；**失败退避**（宿主不可达时 5→10→20→40→60s，不打它）+ **隐藏页暂停**（标签页隐藏不轮询，恢复立即补拉）；**在途世代守卫**（切换分区后旧分区在途响应落地即丢弃，杜绝跨项目串扰）；测试 87→95 |
 | **0.18.1**（2026-11-13） | 执行操作记录可视化：recover 补步骤留痕（此前是唯一无留痕的核心执行动作）+ 面板新增「执行操作记录」区块（步骤名/状态徽标/耗时/摘要/时刻，三态：成功/失败/执行中）；其余能力同 0.18.0 |
 | **0.18.0**（2026-11-13） | 研究落地补完与崩溃循环兜底：配置未知键 fail-loud（学习 dsh-ops）、journal 裁剪改**轮转**（读改写窗口结构性消灭 + 零依赖对拍）、路径指纹 64 位 + 双读迁移（TD-7 根治）、生存分析/失配检测/恢复残余上屏（三个观测孤岛接入消费）、图谱**影响面**接入详情侧栏（impactedBy/reachableFrom 首个 UI 消费者）；**级联刹车**：崩溃循环升级到顶后自动回滚到崩溃前启动状态（仅保留头号嫌疑），不再「越关越空」；**执行操作记录可视化**：recover 补步骤留痕 + 面板新增执行记录区块（三态：成功/失败/执行中）；技术债状态见 [`docs/agents/tech-debt.md`](docs/agents/tech-debt.md) |

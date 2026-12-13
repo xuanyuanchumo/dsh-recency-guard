@@ -205,7 +205,11 @@ function writeSafe(path: string, content: string): void {
  * profile 锁死在插件之外。
  */
 export function guardExpression(bundleName: string): string {
-  const escaped = bundleName.replace(/\\/g, '\\\\').replace(/'/g, "\\'")
+  // 用 JSON.stringify 生成 JS 字符串字面量，而不是手写单引号转义：
+  // 包名来自他人可写的依赖清单，可能含换行、`"`、`\u2028` 等字符。
+  // 手写转义只处理 `\` 与 `'`，一个换行就能让表达式源码变成语法错误；
+  // 语法错误发生在 Loader 求值 `!!js` 时，轻则该行失效，重则宿主起不来。
+  const literal = JSON.stringify(bundleName)
   return [
     `(() => { try {`,
     `const fs = process.getBuiltinModule('fs');`,
@@ -215,10 +219,15 @@ export function guardExpression(bundleName: string): string {
     `if (!fs.existsSync(pointerFile)) return false;`,
     `const pointer = JSON.parse(fs.readFileSync(pointerFile, 'utf8'));`,
     `if (!pointer || typeof pointer.decisionPath !== 'string') return false;`,
-    `const decisionFile = profile.dir + '/' + pointer.decisionPath;`,
+    // 指针文件也是可被外部工具改写的磁盘输入：decisionPath 里的 `..`、
+    // 反斜杠、盘符或绝对路径能把读取带出 profile（读到任意 JSON 后按
+    // disable 名单拦人）。这里只接受「相对、无回溯」的 POSIX 形态。
+    `const dp = pointer.decisionPath;`,
+    `if (dp.length === 0 || dp.includes('..') || dp.startsWith('/') || dp.includes('\\\\') || dp.includes(':')) return false;`,
+    `const decisionFile = profile.dir + '/' + dp;`,
     `if (!fs.existsSync(decisionFile)) return false;`,
     `const decision = JSON.parse(fs.readFileSync(decisionFile, 'utf8'));`,
-    `return Array.isArray(decision.disable) && decision.disable.includes('${escaped}');`,
+    `return Array.isArray(decision.disable) && decision.disable.includes(${literal});`,
     `} catch { return false } })()`,
   ].join(' ')
 }

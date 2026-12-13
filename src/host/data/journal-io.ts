@@ -67,7 +67,21 @@ export function parseJournalLinesDetailed(raw: string, limit: number): ParsedJou
   let malformed = 0
   for (const line of lines.slice(lines.length - take)) {
     try {
-      out.push(JSON.parse(line))
+      const parsed: unknown = JSON.parse(line)
+      // 合法 JSON ≠ 合法 journal 记录：`null` / `42` / `[]` 会进入数组并被
+      // 消费方当作对象读 `.kind`，在启动路径上直接抛错。非对象按坏行跳过。
+      if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
+        malformed += 1
+        continue
+      }
+      const record = parsed as Record<string, unknown>
+      if (typeof record.t !== 'string') {
+        // 缺时间戳仍可能带崩溃证据（老/手工记录）。保留事件、补空串，
+        // 同时计入坏行 —— 丢弃会让「崩溃发生过」这条事实静默消失。
+        malformed += 1
+        record.t = ''
+      }
+      out.push(record as unknown as JournalRecord)
     } catch {
       /* skip a torn tail line from a crash mid-write —— 但要计数 */
       malformed += 1

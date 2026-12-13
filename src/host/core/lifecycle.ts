@@ -121,7 +121,9 @@ export interface StepSpan {
   durationMs?: number
   /** 是否成功（未结束时缺失）。 */
   ok?: boolean
-  /** 失败原因（`ok === false` 时存在）。 */
+  /** 已结束但按判据跳过（reload refused/unavailable 等）：不是失败，也不是「做了」。 */
+  skipped?: boolean
+  /** 人读摘要（成功、失败、跳过都可以有；失败时带原因）。 */
   reason?: string
 }
 
@@ -259,7 +261,9 @@ export class StageMachine {
       span.endedAt = new Date(now).toISOString()
       span.durationMs = Math.max(0, now - Date.parse(span.startedAt))
       span.ok = ok
-      if (!ok) span.reason = reason ?? '未给出原因'
+      // 成功也需要摘要：执行记录的价值在「做了什么」，不只在「失败为什么」。
+      if (reason !== undefined) span.reason = reason
+      else if (!ok) span.reason = '未给出原因'
       return span
     }
     // 没有对应的进入记录：不补造区间（补造会让「未进入就退出」变成看似正常）。
@@ -272,7 +276,7 @@ export class StageMachine {
    * 用于**同步**步骤：崩溃路径上的同步 IO 只有几十微秒，单独 begin/end
    * 反而在崩溃时留下永远闭合不了的区间（进程已死），一条闭合区间更诚实。
    */
-  recordStep(name: LifecycleStepName, ok: boolean, reason?: string, durationMs = 0): StepSpan {
+  recordStep(name: LifecycleStepName, ok: boolean, reason?: string, durationMs = 0, skipped = false): StepSpan {
     const at = new Date().toISOString()
     const span: StepSpan = {
       name,
@@ -280,7 +284,8 @@ export class StageMachine {
       endedAt: at,
       durationMs,
       ok,
-      ...(ok ? {} : { reason: reason ?? '未给出原因' }),
+      ...(skipped ? { skipped: true } : {}),
+      ...(reason !== undefined ? { reason } : ok ? {} : { reason: '未给出原因' }),
     }
     this.spans.push(span)
     if (this.spans.length > STEP_LIMIT) this.spans.shift()

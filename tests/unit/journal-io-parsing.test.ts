@@ -92,6 +92,13 @@ console.log('\n== v0.20.0：坏行计数（degraded 白盒） ==')
   // limit 截尾后坏行计数只对读到的窗口生效。
   const windowed = parseJournalLinesDetailed(`${'{torn-head'}\n${good('a')}`, 1)
   check('limit 窗口外的坏行不计入', windowed.malformed === 0 && windowed.records.length === 1)
+  // 合法 JSON 但不是对象/缺 t：不能进入消费方（否则 `e.kind` 在 null 上抛）。
+  const shaped = parseJournalLinesDetailed(['null', '42', '[]', JSON.stringify({ kind: 'note' }), good('ok')].join('\n'), 10)
+  check(
+    'non-object journal lines are skipped; a missing t is counted but kept',
+    shaped.records.length === 2 && shaped.malformed === 4 && shaped.records[0]?.t === '',
+    shaped,
+  )
 }
 
 console.log(`\n${failures === 0 ? 'ALL PASS' : `${failures} FAILURE(S)`}\n`)

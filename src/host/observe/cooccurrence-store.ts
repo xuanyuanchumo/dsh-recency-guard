@@ -18,10 +18,11 @@
  * 「不可判定」，绝不能拖垮崩溃决策。
  */
 
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { writeFileAtomic } from '@deepseek-ai/dsh-atomic-write'
+import { writeFileAtomicSync } from '../core/atomic-sync.ts'
 import { candidateNames, pathSafeName } from '../core/path-safe.ts'
 
 /** 一条共现样本（形状与 `cooccurrence.ts` 的同名接口一致，避免循环依赖只用结构类型）。 */
@@ -62,6 +63,7 @@ export function readCooccurrenceSync(partitionDir: string): StoredCooccurrence {
     const file = cooccurrencePath(partitionDir)
     if (!existsSync(file)) return emptyStoredCooccurrence()
     const parsed = JSON.parse(readFileSync(file, 'utf8')) as { schemaVersion?: unknown; samples?: unknown }
+    if (parsed.schemaVersion !== undefined && parsed.schemaVersion !== 1) return emptyStoredCooccurrence()
     if (!Array.isArray(parsed.samples)) return emptyStoredCooccurrence()
     const samples: StoredCooccurrenceSample[] = []
     for (const raw of parsed.samples) {
@@ -87,7 +89,10 @@ export function writeCooccurrenceSync(partitionDir: string, store: StoredCooccur
     const file = cooccurrencePath(partitionDir)
     const dir = dirname(file)
     if (!existsSync(dir)) mkdirSync(dir, { recursive: true })
-    writeFileSync(file, JSON.stringify(store, null, 2), 'utf8')
+    // 与 state/snapshot 同一纪律：崩溃路径写样本也必须原子提交。旧实现
+    // `writeFileSync` 先截断后写，进程在退出途中被强杀会留下半份 JSON，
+    // 下一次读取只能降级为空存储 —— 整段研究证据链静默消失。
+    writeFileAtomicSync(file, JSON.stringify(store, null, 2))
   } catch {
     /* best effort */
   }

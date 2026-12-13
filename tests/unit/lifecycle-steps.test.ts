@@ -81,5 +81,29 @@ console.log('\n== 反向：已结束的区间不会被重复关闭 ==')
   check('首次关闭的 endedAt 未被覆写', span.endedAt === at1, { at1, now: span.endedAt })
 }
 
+console.log('\n== 步骤摘要：成功也保留 reason，跳过不是失败 ==')
+{
+  const machine = new StageMachine('idle')
+  const okSpan = machine.recordStep('reload-self', true, 'scheduled：已排程')
+  check('成功步骤保留摘要（执行记录不只知道成败）', okSpan.reason === 'scheduled：已排程', okSpan)
+  check('成功步骤不是 skipped', okSpan.skipped !== true, okSpan)
+
+  const skipped = machine.recordStep('reload-self', false, 'refused：产物已是最新', 0, true)
+  check('跳过步骤带 skipped=true', skipped.skipped === true, skipped)
+  check('跳过步骤保留判据原因', skipped.reason === 'refused：产物已是最新', skipped)
+  check('跳过步骤的 ok 仍是布尔（不伪造成功）', skipped.ok === false, skipped)
+}
+
+console.log('\n== endStep 成功时同样保留摘要 ==')
+{
+  const machine = new StageMachine('idle')
+  machine.beginStep('boot')
+  const span = machine.endStep('boot', true, '启动流程完成')
+  check('endStep 成功后 reason 未被丢弃', span?.reason === '启动流程完成', span)
+  machine.beginStep('boot')
+  const failed = machine.endStep('boot', false)
+  check('失败未给原因时装缺省文案', failed?.reason === '未给出原因', failed)
+}
+
 console.log(`\n${failures === 0 ? 'ALL PASS' : `${failures} FAILURE(S)`}\n`)
 process.exit(failures === 0 ? 0 : 1)

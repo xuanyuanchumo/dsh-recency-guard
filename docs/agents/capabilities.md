@@ -1,4 +1,4 @@
-# 能力清单与双向比对口径（v0.20.0）
+# 能力清单与双向比对口径（v0.20.2）
 
 > 本文回答三个问题：**这个插件对外承诺了哪些能力**、**每条能力在注册面/生产面/消费面的落点**、
 > **"清单没漏、注册没虚"这件事由谁证明**。
@@ -37,7 +37,7 @@ v0.16 新增的 `conflict-declarations.ts` / `conflict-findings.ts` / `conflict-
   `PanelSnapshot` / `status` / 面板）；`preventive` 自身仍不是能力 id —— 能力清单按**对外名称/action/路由**
   比对，数据字段的新增不改变能力条数。
 
-### 1.2 v0.19 新增的两条能力（cycle-17）
+### 1.2 v0.19 / v0.20 新增能力（cycle-17、v0.20）
 
 本轮**新增了 2 条能力 id**（此前连续几轮都是「只拆实现、不加 id」）：
 
@@ -54,7 +54,7 @@ v0.16 新增的 `conflict-declarations.ts` / `conflict-findings.ts` / `conflict-
 
 ## 2. 对外暴露面（三个注册真值）
 
-### 2.1 工具：`recency_guard`（1 个注册名，8 个 action）
+### 2.1 工具：`recency_guard`（1 个注册名，9 个 action）
 
 注册真值：[`TOOL_SURFACE`](../../src/host/capability/capability.ts) →
 [`registerGuardTool`](../../src/host/surface/tool-registration.ts)。
@@ -69,8 +69,9 @@ v0.16 新增的 `conflict-declarations.ts` / `conflict-findings.ts` / `conflict-
 | `backups` | `guard.tool.backups` |
 | `archive` | `guard.govern.reset` |
 | `archives` | `guard.govern.archive` |
+| `reload` | `guard.govern.reload` |
 
-### 2.2 路由：前缀 `/recency-guard/api`（9 条，读 5 + 写 4）
+### 2.2 路由：前缀 `/recency-guard/api`（10 条，读 5 + 写 5）
 
 注册真值：[`ROUTE_SURFACE` / `ROUTE_PATHS`](../../src/host/surface/routes.ts)。
 路径是**字面量**，契约测试逐字核对；动作路由只接受 POST，过期凭证返回 409 且不执行。
@@ -86,6 +87,7 @@ v0.16 新增的 `conflict-declarations.ts` / `conflict-findings.ts` / `conflict-
 | POST | `/recency-guard/api/action/reenable` | `recency-guard.reenable` | `guard.recover.reenable` |
 | POST | `/recency-guard/api/action/restore` | `recency-guard.restore` | `guard.recover.restore` |
 | POST | `/recency-guard/api/action/recover` | `recency-guard.recover` | `guard.recover.manual` |
+| POST | `/recency-guard/api/action/reload` | `recency-guard.reload` | `guard.govern.reload` |
 
 ### 2.3 面板席位（2 个，客户端注册）
 
@@ -134,7 +136,9 @@ v0.16 新增的 `conflict-declarations.ts` / `conflict-findings.ts` / `conflict-
 | `guard.tool.backups` | backup | — | `recency_guard` | [`tool-dispatch.ts`](../../src/host/surface/tool-dispatch.ts) | [`versioned-backup.test.ts`](../../tests/unit/versioned-backup.test.ts) |
 
 统计口径：截至本文件落盘，**25 条能力**（以 `CAPABILITY_SPECS.length` 为准，新增能力必须同步本表），
-其中 13 条对外暴露；**10 条路由 + 1 个工具名（9 个 action）+ 2 个面板席位** 构成注册面。
+其中 **14 条对外暴露**（25 = 14 exposed + 11 内部）；**10 条路由 + 1 个工具名（9 个 action）+ 2 个面板席位** 构成注册面。
+`tool.call.toolview` 是**客户端 bundle** 注册的席位（`clientExposedAs`），宿主注册表看不到，
+因此不参与宿主侧双向比对；它的存在由 `toolview-contract.test.ts` 单独证明。
 
 ## 4. 双向比对的四类判据
 
@@ -164,7 +168,7 @@ v0.16 新增的 `conflict-declarations.ts` / `conflict-findings.ts` / `conflict-
 ## 6. 复核命令
 
 ```bash
-npm test                                              # 84 项（Core 42 / Host 10 / Client 24 / Contract 8）
+npm test                                              # 101 项（Core 49 / Host 11 / Client 30 / Contract 11；以输出为准）
 npx tsx tests/contract/capability.test.ts             # 只跑能力双向比对
 npx tsx tests/contract/install-resilience.test.ts     # optional peer 不得静态 import
 npx tsx tests/contract/panel-snapshot-nullability.test.ts  # 面板可空契约

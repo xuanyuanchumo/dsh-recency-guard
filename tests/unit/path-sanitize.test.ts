@@ -138,6 +138,11 @@ async function main(): Promise<void> {
       writeFileSync(join(legacyDir, 'pkg.json'), JSON.stringify({ bundle: '@legacy/pkg', savedAt: 't', config: { old: true } }), 'utf8')
       const legacyBackup = await store.readBackup('@legacy/pkg')
       check('legacy nested backup is still readable (read-only fallback)', legacyBackup?.config !== undefined && JSON.stringify(legacyBackup.config) === '{"old":true}', legacyBackup)
+
+      // 旧投影允许 `..`：reader 不能顺着它跳出 backupsRoot 读任意 JSON。
+      writeFileSync(join(store.partitionPath, 'escape.json'), JSON.stringify({ bundle: '../escape', savedAt: 't', config: { secret: true } }), 'utf8')
+      const escaped = await store.readBackup('../escape')
+      check('legacy fallback cannot escape the backups root', escaped === null, escaped)
     } finally {
       rmSync(profile, { recursive: true, force: true })
     }

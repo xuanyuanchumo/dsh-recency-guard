@@ -1,5 +1,6 @@
 import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { staysInside } from '../core/path-safe.ts'
 // cycle-20：经顶层 adapter 收口层引用（而非绕过它直连 host 内部实现）——
 // 让 adapter 域成为真实的外部格式适配入口，而不是零消费方的死 re-export。
 import { readPatchRows, readPatchRowsFromText, guardedRowText, validatePatchText, ensurePatchBackup } from '../../adapters/patch/index.ts'
@@ -59,7 +60,13 @@ export function findGuardableRows(profileDir: string): GuardableRow[] {
   for (const bundleName of readDeclaredDependencies(profileDir)) {
     if (isOfficial(bundleName)) continue
     if (bundleName === GUARD_PACKAGE_NAME) continue
-    const bundleDir = join(profileDir, 'node_modules', ...bundleName.split('/'))
+    const segments = bundleName.split('/')
+    // 依赖名来自他人可写的 profile manifest：拒绝空段/点段，避免
+    // `a/../b` 或 `../../x` 把读取带到 node_modules 之外。
+    if (segments.some((s) => s === '' || s === '.' || s === '..')) continue
+    const modulesDir = join(profileDir, 'node_modules')
+    const bundleDir = join(modulesDir, ...segments)
+    if (!staysInside(modulesDir, bundleDir)) continue
     const patchFile = resolveBundlePatch(bundleDir)
     if (patchFile === undefined) continue
     for (const row of readPatchRows(patchFile)) {
@@ -76,7 +83,11 @@ function resolveBundlePatch(bundleDir: string): string | undefined {
   try {
     const manifest = JSON.parse(readFileSync(join(bundleDir, 'package.json'), 'utf8'))
     const patch = manifest?.dsh?.bundle?.patch
-    return typeof patch === 'string' ? join(bundleDir, patch) : undefined
+    if (typeof patch !== 'string') return undefined
+    const patchFile = join(bundleDir, patch)
+    // patch 声明同样不可信：`../../outside.yml` 会把外部 YAML 当成该包的
+    // 行来源。只接受包目录内的文件；越界声明视作「没有可寻址行」。
+    return staysInside(bundleDir, patchFile) ? patchFile : undefined
   } catch {
     return undefined
   }

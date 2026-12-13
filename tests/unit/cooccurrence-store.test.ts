@@ -51,6 +51,8 @@ try {
   console.log('\n== 畸形数据：逐条跳过，不整份失效 ==')
   writeFileSync(cooccurrencePath(dir), '{"schemaVersion":1,"samples":"nope"}', 'utf8')
   check('samples 不是数组 ⇒ 空存储', readCooccurrenceSync(dir).samples.length === 0)
+  writeFileSync(cooccurrencePath(dir), '{"schemaVersion":99,"samples":[{"at":"t"}]}', 'utf8')
+  check('未知 schemaVersion ⇒ 不解释、空存储', readCooccurrenceSync(dir).samples.length === 0)
   writeFileSync(cooccurrencePath(dir), '{ not json', 'utf8')
   check('JSON 损坏 ⇒ 空存储（不抛）', readCooccurrenceSync(dir).samples.length === 0)
   writeFileSync(

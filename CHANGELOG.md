@@ -8,6 +8,115 @@
 `docs/agents/design.md` 的各版本章节里；自 0.20.0 起统一收拢到本文件，
 避免「三处版本叙述各说各话」。
 
+## [0.20.2] - 2026-12-13（仓库版；npm 尚未发布）
+
+本轮主题：**现场保护、磁盘读取边界与启动窗口**（审计 cycle-24）。不新增能力，
+把已有 25 项能力的失败面补成可复核的闭环。
+
+### Added
+
+- **runtime stamp**：`link:` / `file:` / `workspace:` / 相对路径依赖在版本号不变时，
+  用 `package.json` + 入口 + `dist`/`lib` JS 的 `mtime|bytes|count` 指纹识别本地产物
+  变化，写 `update` 并标 `evidence:'runtime-stamp'`；首次只建基线，远程 npm 包不扫描。
+- **`StepSpan.skipped`**：执行记录区分「成功 / 失败 / 已跳过 / 执行中」；reload 的
+  `refused` / `unavailable` 不再显示成失败。
+- **内联危险动作确认**：reload / archive 改用 `role="alertdialog"` 面板内联确认条，
+  不再调用会冻结 DSH WebView 的原生 `confirm`。
+
+### Fixed
+
+- **rescue 现场保护**：`restore` 对 `applied` 记录要求 `currentHash === afterHash`；
+  apply 后现场被外部改动时拒绝回插；record / 分区键 / bundle 名逐字段校验；
+  `status` 按 pid 存活解释 boot 标记，不再把运行中进程误报成未干净退出。
+- **磁盘输入形状**：state / decision / verdict / evidence / snapshot / journal /
+  cooccurrence / reload 历史 / 归档 manifest / 备份 / 指针文件全链路校验；
+  `decisionPath` 拒绝 `..`、反斜杠、盘符与绝对路径；依赖名与 patch 路径必须留在
+  bundle 内。
+- **坏请求体**：POST body 超过 64 KiB、截断 JSON、非对象一律 400，不再当空参数
+  执行默认动作。
+- **原子写**：哨兵、state、decision、归档 manifest/reset 统一 fsync 原子写；
+  同毫秒备份/归档目录追加序号，避免互相覆盖。
+- **corruption 标记闭环**：对应文件成功重写后清除 state/decision/snapshot 的
+  corruption 标记（`.corrupt` 现场与 journal note 保留），长驻会话不再因一次坏文件
+  永久关闭变更检测。
+- **启动窗口**：退出哨兵在 Guard 构造后、任何 await/effect 前安装；启动记录提前，
+  失败只 warn；哨兵等 state 对账成功落盘后才消费；形状坏的 `crashed` 文件仍按崩溃现场处理，\n  对账后消费，不再永久残留。
+- **PID 复用**：观测层按 pid 多值归因；同 pid 旧 marker 按启动时刻判 `pidReused`，
+  不误判 self-reload；`markCrashedSync` 保留真实启动时刻，崩溃年龄不再恒 0。
+- **成功步骤摘要**：`endStep` / `recordStep` 成功时也保留 `reason`，面板不再全是
+  「无摘要」。
+
+### Security
+
+- 依赖名、bundle 名、分区键、rescue `--project` / `--bundle`、指针路径、patch 路径
+  全部做越界拒绝；`archive.directoryBytes` 改用 `lstat`，不跟随符号链接。
+
+## [0.20.1] - 2026-12-13（仓库版；npm 尚未发布）
+
+本轮主题：**崩溃归因与刹车状态机的闭环修复**（审计 cycle-23）。
+
+### Fixed
+
+- **崩溃归因错位**：`crash-detected` 写端新增 `pid` / `startedAt` 锚点；
+  `deriveObservations` 改为 pid → `at` → detail「启动于 …」→ 事件前最近启动
+  四级归因。旧实现把「上次运行以退出码 N 结束」记到**下一次启动**头上，
+  同一次崩溃的退出时 + 启动时双记录还会被算两次，扭曲 `confirmRounds`、
+  Weibull 形状与恢复耗时。可靠死亡时刻（带 `exitCode` 的哨兵 `at`）优先，
+  检测时刻不覆盖；异常终止标 `crashTimeReliable:false`，不参与生存分析。
+- **`recoveryMs` 真正可判定**：只在「可靠死亡时刻 → 下一次启动，且下一轮
+  最终未崩溃」时给样本；不可判定保持缺席，绝不补 0。
+- **级联刹车名单丢失**：刹车轮不再把 `autoDisabled` 替换成「仅 head」，
+  保留完整名单并写 `rollbackPrime`；回滚只信 prime（其次决策 `disable[0]`、
+  名单第一个），不再从末尾猜。回滚成功后清零 `crashSeq` / `abnormalExitSeq`，
+  否则下一轮崩溃立即再次刹车。
+- **`restore` 保留错对象**：首要嫌疑改取名单第一个（写入顺序 head 在前），
+  旧实现取最后一项，稳定后会把真正的 head 放回来，崩溃循环复发。
+- **`lastRecoveryVerdict` 被覆盖**：`publishDecisionOnCrash` 重新读最新 state，
+  不再用崩溃前读到的 `...state` 盖掉刚写入的 verdict。
+- **`enabled=false` 旁路**：`recover()`（含工具与异常终止路径）在总开关关闭时
+  返回 `terminatedBy:'disabled'`，只记录不关闭；刹车分支也不再置回滚标记。
+- **`reload.force` 丢失**：工具 `execute` 真正透传 `force`；工具描述补 `reload`。
+- **面板跨分区动作**：查看其它分区时 recover/restore/archive/reload 按钮禁用，
+  `runAction` 内兜底拒绝并提示（动作只作用于宿主当前分区）。
+- **快照写读**：`snapshot.json` 同步写改 `writeFileAtomicSync`；读坏时保留
+  `.corrupt`、写 degraded note、跳过本轮 install/update diff，只重建基线
+  （旧实现静默返回 `{}`，会把全部已装 bundle 当新安装，污染 recency 排名）。
+- **配置边界**：`maxAutoDisable` / `confirmRounds` / `backupRetain` 入口归一化；
+  `pruneVersionedBackups` 对 `retain<0` 至少保留 1 份（旧实现会删光全部备份）。
+- **空名单恢复/回滚半闭环**：`restore` 与 `rollbackToPreCrash` 在
+  `autoDisabled=[]` 时不再直接返回；清回滚标记、清崩溃计数（仅回滚）、
+  发布空决策，并把状态机从 `stabilizing` 收回 `recovered`。旧实现会让
+  面板永远停在「恢复中」，回滚标记也可能永久挂着。
+- **回滚 prime 有效性**：显式 head / `rollbackPrime` 必须是 `autoDisabled`
+  里真实存在的一项，陈旧 prime 会回退到名单第一个；否则循环无一项命中
+  「头号」，会把全部插件放回，违背「保留头号嫌疑」。
+- **文档口径**：能力 25（14 exposed）/ 工具 9 action / 路由 10 条 / 测试 100；
+  修正 `survival.ts` 形状阈值注释与 `markov.ts` 未收敛契约注释；research/06
+  如实标注「同版本本地改动不可见」盲区。
+
+### Added
+
+- **面板 reload 入口**：`PanelAction` 增 `reload`，按钮带确认；`status.reload`
+  与面板共用 `reloadView()`，`reloadView` 不再零消费。
+- **观测归因直接测试**：`tests/unit/observations.test.ts`（四级归因、双记录去重、
+  恢复耗时口径、孤立记录不造观测）。
+- **快照损坏测试**：`tests/unit/snapshot-corruption.test.ts`（`.corrupt` 现场、
+  degraded note 去重、原子重建基线）。
+- **状态机补测**：`cascade-brake-rollback` 补 `rollbackPrime` / 计数清零 /
+  `restore` 首要嫌疑取第一个；`versioned-backup` 补 `retain≤0/NaN`。
+
+### Changed
+
+- **面板/命令单次读 journal**：`panelSnapshot` 一次读 1000 行后把同一份结果
+  传给排名/观测/风险/校准/预防性读数；`status` 同样单次读盘。`recentEventsFloor`
+  改用 journal 窗口长度，不再把 1000 条窗口谎报成 16 条。
+- **风险频率分母**：`deriveRiskInputs` 的 `observations` 从恒为 1 改为
+  journal 启动 note 总数；`suspectHits / observations` 不再退化成原始计数
+  （旧实现几次命中就把频率项顶满，与「历史频率最弱」的模型假设相反）。
+  journal 截断时该分母是下界，至少为 1。
+- **版本派生锚点**：`package-lock.json` 根部与 `packages[""].version` 从
+  `0.16.0` 同步到 `0.20.1`；发版核对命令加入 lockfile 一致性检查。
+
 ## [Unreleased]
 
 ### Changed（cycle-22，未发布）

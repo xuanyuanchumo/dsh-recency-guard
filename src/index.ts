@@ -171,6 +171,12 @@ interface ConfigEditorLike {
   }>
 }
 
+/** 数值配置的安全钳制：非有限数回退默认值，再夹到 [min,max]。 */
+function clampInteger(value: number, min: number, max: number, fallback: number): number {
+  if (!Number.isFinite(value)) return fallback
+  return Math.min(max, Math.max(min, Math.trunc(value)))
+}
+
 /**
  * 硬依赖的宿主服务。
  *
@@ -207,6 +213,17 @@ export function apply(ctx: Context, config: Config) {
   const backupRoot =
     process.env.RECENCY_GUARD_BACKUP_ROOT || (typeof config.backupRoot === 'string' ? config.backupRoot : '')
   const store = new Store(profile.dir, projectKey(workspace), backupRoot)
+  // 配置边界钳制（v0.20.1）：schema 不做 min/max 校验，用户写 0 / 负数 /
+  // NaN 时会把「最多关 N 个」变成「一个都不关」或「删光全部备份」。
+  // 在唯一入口归一化一次，下游（decision/store/backup）不再各自猜。
+  const safeConfig: Config = {
+    ...config,
+    // 只把布尔 false 当成关闭；缺省/字符串等异常值不能悄悄把守护关掉。
+    enabled: config.enabled !== false,
+    maxAutoDisable: clampInteger(config.maxAutoDisable, 1, 50, 2),
+    confirmRounds: clampInteger(config.confirmRounds, 1, 10, 2),
+    backupRetain: clampInteger(config.backupRetain, 1, 100, 5),
+  }
   const guard = new Guard(
     ctx,
     store,
@@ -216,7 +233,7 @@ export function apply(ctx: Context, config: Config) {
     // 而那个异常发生在 `apply` 里就等于整个插件没激活（沙箱 sb-rg-c5 实测）。
     // 用 tryReadService：缺席就传 undefined，由子 fiber 后续接上。
     tryReadService(ctx, 'configEditor') as ConfigEditorLike | undefined,
-    config,
+    safeConfig,
     profile.dir,
     profile.patchPath,
     profile.name,
@@ -224,6 +241,16 @@ export function apply(ctx: Context, config: Config) {
     workspace,
   )
   guard.beginStep('loader')
+
+  // 退出哨兵必须**尽早**安装（v0.20.2）：它保护的正是「apply 尚未完成、
+  // 插件还没注册完」这段窗口。旧位置在工具/路由 effect 之后，如果
+  // recordStartup / 路由注册阶段发生未捕获异常，exit 处理器根本不在场，
+  // 下一次启动既没有哨兵也没有 bootMarker，整次崩溃静默丢失。
+  // 监听器按 partition 幂等（同 profile 重复 install 只替换回调），
+  // 因此提前安装不会制造重复监听。
+  installExitSentinel(store.partitionPath, (exitCode) => {
+    if (safeConfig.enabled) guard.publishDecisionOnCrash(exitCode)
+  })
 
   // v0.20.0 重载闭环①：apply 时标记「本实例跑的是哪个 dist revision」。
   // 没有这个标记，reloadSelf 的判据（实例 revision ⇄ 当前 dist revision）
@@ -234,7 +261,9 @@ export function apply(ctx: Context, config: Config) {
     const selfRoot = selfPluginRoot()
     const revision = selfRoot === null ? null : computeBuildFreshness(selfRoot).revision
     markRunningRevision(revision)
-    if (revision !== null) writeRunningRevision(store.partitionPath, revision)
+    // 即使 revision 为 null 也要覆盖旁路文件：跳过写入会把上一实例的
+    // 旧 revision 留在盘上，新实例（产物不可判定）会被误判成「已是最新」。
+    writeRunningRevision(store.partitionPath, revision)
   }
 
   // v0.20.0 重载闭环②：本实例若是「被重载出来的新实例」，启动时把上一实例
@@ -267,6 +296,23 @@ export function apply(ctx: Context, config: Config) {
   const partitionIndex = readPartitionIndex(profile.dir)
   const { partition, index: nextIndex } = registerPartition(partitionIndex, workspace)
   writePartitionIndex(profile.dir, nextIndex)
+
+  // 启动记录必须在**任何 effect / await 之前**完成（v0.20.2 顺序收紧）：
+  // 它要读上一轮的崩溃哨兵，而 boot 编排的 `runBootOrchestration` 一旦获得
+  // 调度就会 `clearSentinel`。此前它排在 boot effect 之后，靠「store.init
+  // 恰好先 await」才没丢哨兵 —— 这是时序巧合，不是契约。
+  //
+  // 但它已不在 `boot()` 的「绝不外抛」保护圈内：读盘/装守护行的任何异常
+  // 都必须在这里就地降级，否则守护自己会把宿主 apply 拖死。
+  try {
+    guard.recordStartupSync()
+  } catch (error) {
+    try {
+      ctx.logger?.warn?.(`[recency-guard] 启动记录失败（宿主继续启动）：${error instanceof Error ? error.message : String(error)}`)
+    } catch {
+      /* 日志通道失败也不能抛出 */
+    }
+  }
 
   // The route surface is a SEPARATE cordis sub-plugin: webServer only exists
   // in the desktop bundle, and listing it as a hard dependency of this plugin
@@ -341,11 +387,7 @@ export function apply(ctx: Context, config: Config) {
     'recency-guard: boot + change-events + clean-shutdown marker',
   )
 
-  // The startup record must be written SYNCHRONOUSLY: the very crash this
-  // plugin guards against can happen during this same boot, and the process
-  // dies before any awaited write completes. A journal entry that only lands
-  // after an await would be lost with the crash it documents.
-  guard.recordStartupSync()
+  // 启动记录已在上方（任何 effect 之前）同步完成；此处不再重复调用。
 
   // 启动后做一次能力契约自检：清单 ↔ 实际注册面双向比对。
   // 不一致只记日志（契约缺口要被看见并修，不该拖垮守护流程）。
@@ -358,20 +400,7 @@ export function apply(ctx: Context, config: Config) {
     'recency-guard: capability contract self-check',
   )
 
-  // A crash (an unhandled rejection or an uncaught exception) makes the host
-  // dispose its fibers BEFORE exiting with code 1 — so the disposer above runs
-  // on a crash too, and a disposer alone cannot tell the two apart. The exit
-  // code can: a clean shutdown ends with code 0, a crash with code 1.
-  //
-  // The listener must live at the PROCESS level, not on this fiber: cordis runs
-  // disposers in reverse order, so a fiber-level `process.on('exit')` would be
-  // removed before the process exits and the signal would be lost.
-  //
-  // The crash handler publishes the recovery decision, so the NEXT boot's
-  // guarded rows keep the suspect plugin from loading at all.
-  installExitSentinel(store.partitionPath, (exitCode) => {
-    if (config.enabled) guard.publishDecisionOnCrash(exitCode)
-  })
+  // 退出哨兵已在 Guard 构造后、任何 effect/await 之前安装。
 
   // 工具注册整体在 tool-registration.ts：那里一次接完「名字/action 枚举 +
   // 文本投影 + 三个展示投影」，漏接任何一条都在这个小文件里肉眼可见。

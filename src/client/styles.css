@@ -301,6 +301,25 @@
   font-size: var(--dsw-font-xxs-12, 12px);
 }
 
+/* 危险动作确认条：内联在面板里，不使用会冻结 WebView 的原生 confirm。 */
+.rg-confirm {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--dsw-alias-state-warn-primary);
+  border-radius: var(--dsw-radius-sm, 8px);
+  background: var(--dsw-alias-bg-layer-1);
+}
+
+.rg-confirm p {
+  flex: 1 1 240px;
+  margin: 0;
+  color: var(--dsw-alias-label-primary);
+  font-size: var(--dsw-font-xs-13, 13px);
+}
+
 .rg-error {
   margin: 0;
   padding: 10px 12px;

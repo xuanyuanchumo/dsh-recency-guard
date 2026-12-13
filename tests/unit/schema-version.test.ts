@@ -57,6 +57,16 @@ async function main(): Promise<void> {
       store.writeStateSync({ bootMarker: { startedAt: 't', pid: 7 }, crashSeq: 3, autoDisabled: [], stabilized: false, restored: [] })
       check('writeStateSync stamps schemaVersion', (JSON.parse(readFileSync(statePath(store), 'utf8')) as { schemaVersion?: number }).schemaVersion === SCHEMA_VERSION)
 
+      const markerAt = new Date().toISOString()
+      store.writeStateSync({ bootMarker: { startedAt: markerAt, pid: process.pid }, crashSeq: 0, autoDisabled: [], stabilized: false, restored: [] })
+      store.markCrashedSync(9)
+      const crashed = store.readStateSync()
+      check(
+        'markCrashedSync preserves the real boot time for this pid',
+        crashed.bootMarker?.startedAt === markerAt && crashed.crashedRun === true && crashed.lastExitCode === 9,
+        crashed,
+      )
+
       const resetDir = mkdtempSync(join(tmpdir(), 'rg-schema-reset-'))
       try {
         resetArtifacts(resetDir)
@@ -125,6 +135,8 @@ async function main(): Promise<void> {
         typeof notes[0]?.detail === 'string' && notes[0].detail.includes('state.json') && notes[0].detail.includes('schemaVersion=999') && notes[0].detail.includes('文件未被修改'),
         notes[0]?.detail,
       )
+      // v0.20.1：保留现场 —— 原文件逐字节不变，另有一份 .corrupt 副本。
+      check('a .corrupt copy preserves the unknown-version file', readFileSync(`${statePath(store)}.corrupt`, 'utf8') === before)
       check('corruption report exposes the state file', store.corruptionReport().state === true, store.corruptionReport())
 
       // 幂等：同一 (文件, 版本) 反复读不得刷屏（快照 5s 一次，一天会写上万条）。
@@ -132,6 +144,15 @@ async function main(): Promise<void> {
       await store.readState()
       check('repeated reads do not duplicate the note', store.readJournalSync(50).filter((e) => e.degraded === true).length === 1, store.readJournalSync(50).filter((e) => e.degraded === true).length)
       check('the file is still byte-identical after repeated reads', readFileSync(statePath(store), 'utf8') === before)
+
+      // 降级空态可以被正常写回，但 `corrupt` 是读取端标记，不能跟着落盘，
+      // 否则一次坏文件会让后续每次启动都永远「仍损坏」。
+      await store.writeState(await store.readState())
+      check(
+        'corrupt flag is not persisted back into state.json',
+        (JSON.parse(readFileSync(statePath(store), 'utf8')) as { corrupt?: unknown }).corrupt === undefined,
+        JSON.parse(readFileSync(statePath(store), 'utf8')),
+      )
 
       // decision 同族判据。
       writeRaw(decisionPath(store), { schemaVersion: 999, capturedAt: 't', suspects: [], disable: ['ghost'], reason: 'crash-recovery' })
@@ -186,12 +207,86 @@ async function main(): Promise<void> {
     check('parseStateText treats a missing version as v1', legacy.corruptVersion === undefined && legacy.state?.crashSeq === 5, legacy)
     const legacyDefaults = parseStateText('{}')
     check('parseStateText fills the v1 defaults for an empty object', legacyDefaults.state?.autoDisabled.length === 0 && legacyDefaults.state?.restored.length === 0, legacyDefaults.state)
+    const malformed = parseStateText(
+      JSON.stringify({
+        schemaVersion: 1,
+        crashSeq: 'lots',
+        autoDisabled: 'nope',
+        restored: [1, 'ok'],
+        bundleStamps: { a: 1, b: 'stamp' },
+        bootMarker: { pid: 'x' },
+        abnormalExitSeq: 'NaN',
+        rollbackArmed: 'yes',
+        lastExitCode: '9',
+        crashedRun: 'true',
+        lastRecoveryVerdict: null,
+      }),
+    )
+    check('malformed state shapes are normalized, not trusted', malformed.state?.crashSeq === 0 && malformed.state?.autoDisabled.length === 0, malformed.state)
+    check(
+      'runtime counters/booleans are normalized too',
+      malformed.state?.abnormalExitSeq === 0 &&
+        malformed.state?.rollbackArmed === false &&
+        malformed.state?.lastExitCode === undefined &&
+        malformed.state?.crashedRun === false &&
+        malformed.state?.lastRecoveryVerdict === undefined,
+      malformed.state,
+    )
+    check('restored keeps only strings', JSON.stringify(malformed.state?.restored) === JSON.stringify(['ok']), malformed.state?.restored)
+    check('bundleStamps keeps only string values', malformed.state?.bundleStamps?.b === 'stamp' && malformed.state?.bundleStamps?.a === undefined, malformed.state?.bundleStamps)
+    check('a malformed bootMarker is dropped', malformed.state?.bootMarker === null, malformed.state?.bootMarker)
 
     check('parseDecisionText flags an unsupported version', parseDecisionText(JSON.stringify({ schemaVersion: 7 })).corruptVersion === 7)
     check('parseDecisionText accepts a legacy decision', parseDecisionText(JSON.stringify({ disable: ['x'] })).decision !== null)
+    const malformedDecision = parseDecisionText(
+      JSON.stringify({
+        disable: 'x',
+        suspects: 'x',
+        reason: 'crash-recovery',
+        crashSeq: 'lots',
+        unresolved: 'x',
+      }),
+    )
+    check(
+      'malformed decision fields collapse to empty arrays',
+      Array.isArray(malformedDecision.decision?.disable) &&
+        malformedDecision.decision?.disable.length === 0 &&
+        Array.isArray(malformedDecision.decision?.suspects) &&
+        malformedDecision.decision?.suspects.length === 0,
+      malformedDecision.decision,
+    )
+    const damagedEvidence = parseDecisionText(
+      JSON.stringify({
+        disable: ['x'],
+        suspects: [
+          { bundle: 'x', lastChangeAt: 't', evidence: { rank: 'first', risk: 0.5, factors: { recency: 0.2 } } },
+          { bundle: 'y', lastChangeAt: 7 },
+        ],
+        unresolved: [
+          { kind: 'duplicate-slot', plugins: ['x'], message: 42 },
+          { kind: 'duplicate-slot', plugins: ['ok'], message: 'yes' },
+        ],
+      }),
+    )
+    check(
+      'a damaged evidence block is dropped instead of rendering fake zeros',
+      damagedEvidence.decision?.suspects[0]?.evidence === undefined && damagedEvidence.decision?.suspects[0]?.bundle === 'x',
+      damagedEvidence.decision?.suspects,
+    )
+    check(
+      'a malformed lastChangeAt is normalized to empty',
+      damagedEvidence.decision?.suspects[1]?.lastChangeAt === '',
+      damagedEvidence.decision?.suspects,
+    )
+    check(
+      'unresolved findings keep only object-shaped entries',
+      damagedEvidence.decision?.unresolved?.length === 1 && damagedEvidence.decision.unresolved[0]?.message === 'yes',
+      damagedEvidence.decision?.unresolved,
+    )
+    check('a malformed crashSeq is dropped, not trusted', malformedDecision.decision?.crashSeq === undefined, malformedDecision.decision)
     check(
       'unsupportedVersionDetail is the single wording source',
-      unsupportedVersionDetail('state.json', 42) === '[recency-guard] state.json 的 schemaVersion=42 不受支持（本实现只认 1）；文件未被修改，按安全空态降级。',
+      unsupportedVersionDetail('state.json', 42) === '[recency-guard] state.json 的 schemaVersion=42 不受支持（本实现只认 1）；文件未被修改（已复制为 .corrupt 保留现场），按安全空态降级。',
       unsupportedVersionDetail('state.json', 42),
     )
     check('SCHEMA_VERSION is 1', SCHEMA_VERSION === 1)

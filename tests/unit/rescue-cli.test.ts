@@ -91,6 +91,53 @@ function main() {
     }
   }
 
+  console.log('\n== status：哨兵文件名与「未收口」退出码 ==')
+  {
+    const profile = makeProfile(['a'], [])
+    try {
+      const partitionDir = join(profile, '.recency-guard', 'projects', 'part-a')
+      writeFileSync(
+        join(partitionDir, 'state.json'),
+        JSON.stringify({ schemaVersion: 1, crashSeq: 3, stabilized: true, autoDisabled: [], crashedRun: false }),
+        'utf8',
+      )
+      const recovered = run(['status', '--profile-dir', profile])
+      check('历史崩溃已恢复 ⇒ exit 0（不是只看 crashSeq）', recovered.code === 0, recovered.out)
+      check('已恢复状态不谎报哨兵', !recovered.out.includes('哨兵残留'), recovered.out)
+
+      // 当前进程仍在运行：bootMarker 存在是正常的（标记未收口），不能说成崩溃。
+      writeFileSync(
+        join(partitionDir, 'state.json'),
+        JSON.stringify({
+          schemaVersion: 1,
+          crashSeq: 3,
+          stabilized: true,
+          autoDisabled: [],
+          crashedRun: false,
+          bootMarker: { startedAt: '2026-12-13T00:00:00.000Z', pid: process.pid },
+        }),
+        'utf8',
+      )
+      const running = run(['status', '--profile-dir', profile])
+      check('活 pid 的 boot 标记被解释为「仍在运行」', running.out.includes('仍在运行'), running.out)
+      check('活 pid 不误报「可能未干净退出」', !running.out.includes('可能未干净退出'), running.out)
+
+      // 退出处理器写的真实文件名是 crashed；旧 rescue 查的是 sentinel.json。
+      writeFileSync(join(partitionDir, 'crashed'), JSON.stringify({ exitCode: 1, at: '2026-12-13T00:00:00.000Z', pid: 1 }), 'utf8')
+      const residual = run(['status', '--profile-dir', profile])
+      check('残留哨兵 ⇒ exit 2', residual.code === 2, residual.out)
+      check('status 真的读到 crashed 文件', residual.out.includes('哨兵残留') && residual.out.includes('退出码 1'), residual.out)
+
+      // 半截写的哨兵也是崩溃现场：不能因为 JSON 坏了就当「没有残留」。
+      writeFileSync(join(partitionDir, 'crashed'), '{"exitCode":1,"at":"2026-12-13T00:00:00.000Z"', 'utf8')
+      const malformed = run(['status', '--profile-dir', profile])
+      check('坏形状哨兵 ⇒ exit 2', malformed.code === 2, malformed.out)
+      check('坏形状哨兵被指明「无法解析」', malformed.out.includes('无法解析'), malformed.out)
+    } finally {
+      rmSync(profile, { recursive: true, force: true })
+    }
+  }
+
   console.log('\n== 两阶段 apply ==')
   const profile = makeProfile(['a', 'b', 'c', 'd'], ['b'])
   try {
@@ -127,6 +174,28 @@ function main() {
     check('restore twice is a no-op (idempotent)', run(['restore', '--profile-dir', profile, '--id', String(record.id), '--yes']).code === 0)
   } finally {
     rmSync(profile, { recursive: true, force: true })
+  }
+
+  console.log('\n== applied 之后现场又被修改：restore 必须拒绝 ==')
+  {
+    const profile = makeProfile(['a', 'b', 'c'], ['b'])
+    try {
+      const applied = run(['apply', '--profile-dir', profile, '--reason', '测试现场变化', '--yes'])
+      check('apply for the stale-scene case exits 0', applied.code === 0, applied.out)
+      const afterApply = readFileSync(join(profile, 'package.json'), 'utf8')
+      const changed = JSON.parse(afterApply) as Record<string, unknown>
+      changed.description = 'edited after apply'
+      writeFileSync(join(profile, 'package.json'), `${JSON.stringify(changed, null, 2)}\n`, 'utf8')
+      const changedText = readFileSync(join(profile, 'package.json'), 'utf8')
+
+      const restore = run(['restore', '--profile-dir', profile, '--yes'])
+      check('restore refuses when package.json changed after apply', restore.code === 3, restore.code)
+      check('refusal names the hash mismatch', restore.out.includes('哈希不匹配'), restore.out)
+      check('refused stale-scene restore leaves package.json untouched', readFileSync(join(profile, 'package.json'), 'utf8') === changedText)
+      check('refused stale-scene restore keeps the bundle isolated', JSON.stringify(bundlesOf(profile)) === JSON.stringify(['a', 'c']), bundlesOf(profile))
+    } finally {
+      rmSync(profile, { recursive: true, force: true })
+    }
   }
 
   console.log('\n== 中断恢复：prepared 记录 + 文件已是 afterHash ==')
@@ -212,6 +281,25 @@ function main() {
       const tampered = run(['restore', '--profile-dir', profile, '--id', '00000000-0000-4000-8000-000000000003', '--yes'])
       check('tampered record is refused', tampered.code === 3, tampered.code)
       check('tampered record message names the hash check', tampered.out.includes('篡改'), tampered.out)
+
+      // 记录里的 bundle 名也是磁盘输入：`../../evil` 不能回插进 profile。
+      writeFileSync(
+        join(recordsDir, 'unsafe-name.json'),
+        JSON.stringify({
+          schemaVersion: 1,
+          id: '00000000-0000-4000-8000-000000000004',
+          directory: resolve(profile),
+          createdAt: '2026-11-12T00:0:00.000Z',
+          removed: [{ name: '../../evil', index: 0 }],
+          before: beforeText,
+          beforeHash: sha(beforeText),
+          afterHash: sha(beforeText),
+          status: 'applied',
+        }),
+        'utf8',
+      )
+      const unsafeName = run(['restore', '--profile-dir', profile, '--resume', '--yes'])
+      check('unsafe bundle name in a rescue record is refused', unsafeName.code === 3, unsafeName.code)
     } finally {
       rmSync(profile, { recursive: true, force: true })
     }

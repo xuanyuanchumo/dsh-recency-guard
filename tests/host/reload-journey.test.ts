@@ -56,6 +56,22 @@ function main() {
   check('self-reload 不是 abnormal', classify({ stalePid: SELF }) !== 'abnormal')
   check('self-reload 不是 concurrent（不做假归因）', classify({ stalePid: SELF }) !== 'concurrent')
 
+  console.log('\n== J1b PID 复用：旧 marker 不能被当成同进程重入 ==')
+  {
+    const now = Date.now()
+    const verdict = assessAbnormalExit(
+      {
+        sentinelPresent: false,
+        staleMarker: { startedAt: new Date(now - 60_000).toISOString(), pid: SELF },
+        currentPid: SELF,
+        currentStartedAt: now,
+      },
+      2,
+    )
+    check('旧启动时刻 + 同一 pid ⇒ abnormal（PID 被复用）', verdict.exitClass === 'abnormal', verdict.exitClass)
+    check('复用场景的详情不再谎称「pid 已不存在」', verdict.abnormalDetail?.includes('复用') === true, verdict.abnormalDetail)
+  }
+
   console.log('\n== J2 同 pid 重入不计入异常计数 ==')
   {
     const verdict = assessAbnormalExit(

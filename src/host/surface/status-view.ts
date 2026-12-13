@@ -105,7 +105,22 @@ export interface StatusInput {
    * 为什么必须上屏：未知版本时守护会退到安全空态（看起来像「干净启动」），
    * 若不同时显示「文件版本不受支持」，用户会把数据损坏误读成系统正常。
    */
-  corruption?: { state: boolean; decision: boolean; files?: string[] }
+  /**
+   * 构建新鲜度 + 热重载摘要（v0.20.1）。
+   *
+   * 与面板的 `reloadView()` **同一个投影函数**：命令窗口与面板对
+   * 「产物是否过期 / 上次重载结果」必须说同一件事，各算一遍必然漂移。
+   */
+  reload?: {
+    stale: boolean | null
+    revision: string | null
+    last: unknown
+    historyCount: number
+    historyError: string | null
+    rootError: string | null
+    hmr: { available: boolean; reason: string }
+  }
+  corruption?: { state: boolean; decision: boolean; snapshot?: boolean; files?: string[] }
 }
 
 /** 单个插件的贝叶斯读数投影（命令窗口形态）。 */
@@ -197,6 +212,8 @@ export function buildStatusOutput(input: StatusInput): Record<string, unknown> {
     preventive: input.preventive ?? emptyPreventive(),
     // T15-03：未知 schemaVersion 的降级必须与状态同屏，否则会被读成「干净启动」。
     corrupt: input.corruption ?? { state: false, decision: false },
+    // 重载面：stale/last 让命令窗口能回答「我跑的是哪份产物、上次重载做了什么」。
+    reload: input.reload ?? null,
     lifecycle: {
       stage: lifecycle.stage,
       stabilityScore: lifecycle.stabilityScore,

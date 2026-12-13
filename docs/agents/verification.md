@@ -17,7 +17,7 @@
 npm run build          # esbuild 双产物：dist/index.js + dist/client.js
 npx tsc --noEmit       # 类型
 npm run lint           # 类型 + 未使用符号
-npm test               # 分层运行器：Core 42 / Host 10 / Client 24 / Contract 8 = 84
+npm test               # 分层运行器：Core 49 / Host 11 / Client 30 / Contract 11 = 101（以输出为准）
 ```
 
 判据：**四条全零错误**。分批跑会掩盖相互影响，必须顺序跑完。
@@ -31,6 +31,26 @@ node .dsh/skills/ai-native-iteration-cycle/scripts/band-detector.mjs "<repo>" --
 判据：`Status: OK`（单文件复杂度不超过预算 100，上限带 115）。
 `patch.ts` 曾因校验器膨胀到 142 被判 OVER_BUDGET，拆分见
 [design.md](./design.md) §7。
+
+### 1.1 v0.20.2 审计补丁验证（2026-12-13 实测）
+
+| 检查 | 命令/入口 | 实测结果 |
+| --- | --- | --- |
+| 类型 + 未使用符号 | `npm run lint` | 0 错误 |
+| 双产物构建 | `npm run build` | `dist/index.js` + `dist/client.js` 成功 |
+| 全量测试 | `npm test` | **101/101**（Core 49 / Host 11 / Client 30 / Contract 11） |
+| 沙箱宿主 | `sb-rg-c23` · `dsh 0.3.0-rc.1` · node `v24.22.3` | 插件 `0.20.2`；`buildFreshness.stale=false` |
+| 能力闭环 | `GET /recency-guard/api/snapshot` + `/graph` | 25 项 / 暴露 14 / 缺口 0；节点 25 · 边 54 |
+| 数据面 | 5 条 GET | 5/5 = 200；`corrupt` 三项全 false；`journalMalformed=0` |
+| 坏请求体 | POST 截断 JSON / 70 KiB body | 均 **400**，不执行默认动作 |
+| 危险动作 | POST `reload` 合法 body | 200 `refused`；执行记录为「已跳过」而非「失败」 |
+| 坏哨兵 | `boot-crashseq-race` + `rescue-cli` 单测 | 形状坏的 `crashed` 仍路由到 crashed、对账后消费；`rescue status` exit 2 且写明「无法解析」 |
+| 面板确认 | 浏览器点「重载插件」/「归档重置」 | 出现 `role="alertdialog"` 内联确认条；取消零副作用；无原生 confirm 冻结 |
+| 离线逃生 | `rescue status/history`（sandbox + desktop 只读） | exit 0；desktop 活 pid 显示「同 pid 进程仍在运行」，不再误报未干净退出 |
+
+> 沙箱重启采用强杀进程（无优雅退出），因此 journal 会累积
+> `crash-detected` 与级联刹车记录 —— 这是**测试动作的真实证据**，不是产品缺陷；
+> 生产判断仍以 `state.crashedRun` / 残留哨兵 / 稳定态为准。
 
 ---
 
@@ -77,7 +97,7 @@ dsh --profile sb-rg-c5 --port 3081 --no-open
 
 ## 3. 路由层（运行时数据面）
 
-插件注册 **9 条路由**（5 条 GET + 4 条 POST），逐条探测（Bearer token 从启动日志取）：
+插件注册 **10 条路由**（5 条 GET + 5 条 POST），逐条探测（Bearer token 从启动日志取）：
 
 ```powershell
 $t = "<token>"
@@ -90,11 +110,13 @@ foreach ($p in $gets) {
 }
 ```
 
-POST 四条（`recover` / `reenable` / `archive` / `restore`）用最小合法 body 各打一次。
+POST 五条（`recover` / `reenable` / `archive` / `restore` / `reload`）用最小合法 body 各打一次。
+`reload` 在无 HMR 的 headless 下返回 `unavailable`（**零写入**），不是失败；有 HMR 时
+请求会把实例换掉，探针放在最后。
 
-判据：**9/9 = 200**。任一 500 都会把面板整块拖黑，属于可观测性设施的可用性缺陷，
+判据：**10/10 = 200**。任一 500 都会把面板整块拖黑，属于可观测性设施的可用性缺陷，
 不是"小问题"。实测曾出现 `isolation` / `lifecycle` 双双 500（RouteContext 缺
-provider），修复后 9/9 通过。
+provider），修复后 9/9 通过；v0.20 新增 reload 后为 10/10。
 
 ---
 
@@ -515,7 +537,49 @@ curl -s -o /dev/null -w "%{http_code}" http://127.0.0.1:55312/recency-guard/api/
 判据：切换后 `diagnostics.pluginVersion` 为新版本；`capability.total` 增加；
 `buildFreshness.stale === false`。
 
-### 8.8 全量基线
+### 8.8 全量基线（v0.20.1 当时）
 
-`npm test` = **95/95**（Core 46 / Host 10 / Client 29 / Contract 10）；
+`npm test` = **100/100**（Core 49 / Host 11 / Client 29 / Contract 11）；
 `npx tsc --noEmit` 0；`npm run lint` 0；`npm run build` 双产物成功。
+本轮新增直接测试：`tests/unit/observations.test.ts`（崩溃归因四级匹配 + 双记录去重 +
+`recoveryMs` 口径 + 风险频率分母 = 启动 note 数）、`tests/unit/snapshot-corruption.test.ts`
+（读坏快照保留 `.corrupt` + 原子重建基线）；`cascade-brake-rollback` 补
+`rollbackPrime` / 计数清零 / `restore` 首要嫌疑取第一个 / 空名单恢复与回滚闭环；
+`versioned-backup` 补 `retain≤0/NaN`。
+
+#### 8.9 v0.20.1 实测记录（2026-12-13，沙箱 sb-rg-c23）
+
+| 项 | 观测 | 结论 |
+| --- | --- | --- |
+| 静态 | `npm run build` 双产物成功；`npx tsc --noEmit` 0；`npm run lint` 0；`npm test` 100/100 | ✅ |
+| 沙箱安装 | `dsh plugin --profile sb-rg-c23 add link:...` → `dsh-recency-guard 0.20.1` | ✅ |
+| 启动 | `dsh --profile sb-rg-c23 --port 3083 --no-open`，token 行产出，无 skipping/disabling/warning 行 | ✅ |
+| GET 路由 | snapshot / graph / isolation / lifecycle / archives 全部 200 | ✅ 5/5 |
+| 动作路由 | recover / restore / archive 200；reload 200 `refused`（实例已最新）；`force:true` 200 `scheduled` 且 revision 变化 | ✅ 5/5 |
+| 空名单恢复 | `autoDisabled=[]` 时 POST restore 200，note「没有自动关闭记录」；阶段保持 `monitoring`（`monitoring` 不允许直接迁移 `recovered`，稳态即正常） | ✅ |
+| 快照事实 | `diagnostics.pluginVersion=0.20.1`、`capability=25/14`、`capability.gaps=[]`、`buildFreshness.stale=false` | ✅ |
+| 图谱 | 面板显示 `节点 25 · 边 54`（新增 status→reload 消费边后；此前为 53） | ✅ |
+| 面板 UI | 头部有「重载插件」按钮；诊断卡显示产物与源码一致；无错误边界/降级提示 | ✅ |
+| 归档 | `archive` 返回 count=8、manifest journalEvents=15；`/archives` 能列出 | ✅ |
+
+> 桌面主力 profile 已 `link:` 本仓库，但本轮未重启桌面宿主；沙箱是真实 dsh 运行时
+> （非 mock），桌面端热重载上屏需在下一次桌面重启/重载时按 §8.7.7 复验。
+
+#### 8.10 v0.20.2 实测记录（2026-12-13，沙箱 sb-rg-c23 + 桌面只读）
+
+| 项 | 观测 | 结论 |
+| --- | --- | --- |
+| 静态 | `npm run build` 成功；`npm run lint` 0；`npm test` **101/101** | ✅ |
+| 沙箱版本 | `diagnostics.pluginVersion=0.20.2`；宿主 `0.3.0-rc.1`；node `v24.22.3`；`buildFreshness.stale=false` | ✅ |
+| 能力/图谱 | `capability=25/14`、`gaps=0`；`nodes=25`、`edges=54` | ✅ |
+| 数据面 | 5 条 GET 全 200；`corrupt` 三项 false；`journalMalformed=0` | ✅ |
+| 坏请求体 | 截断 JSON / 70 KiB body 均 400，未执行默认动作 | ✅ |
+| reload | 合法 body 200 `refused`（实例已最新）；执行记录为「已跳过」，摘要保留判据 | ✅ |
+| 内联确认 | 浏览器点「重载插件」→ `alertdialog`「确认危险动作」；取消零副作用；确认后页面不冻结 | ✅ |
+| 成功后摘要 | loader / install-guarded-rows / startup-record / boot / watch-events 均显示 reason | ✅ |
+| 离线逃生 | sandbox + desktop 只读 `rescue status/history` exit 0；desktop 活 pid 显示「同 pid 进程仍在运行」 | ✅ |
+
+> 本轮沙箱验证通过**强杀进程 + 重启**制造崩溃窗口，journal 中出现连续的
+> `crash-detected` 与级联刹车记录，属测试现场，不是产品回归。桌面主力宿主
+> 仍是 v0.20.1 运行实例（未重启），其数据被 rescue 只读读取用于真实 journal 兼容性验证；
+> 新产物在桌面侧的下一次重启/热重载仍需按 §8.7.7 复验。

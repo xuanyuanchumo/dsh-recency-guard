@@ -6,13 +6,14 @@ import { RecencyFacts } from '../guard/recency-facts.ts'
 // schemastery 是**可选** peer：静态 import 会在缺失时让整个插件 require 崩，
 // 因此改由下方 `loadSchemastery()` 惰性解析 + 纯对象降级（v0.13 安装不崩修复）。
 import { readHostVersion, safeVersion } from '../core/self-describe.ts'
-import { probeHmr, reloadSummary, selfPluginRoot } from '../core/reload-self.ts'
+import { probeHmr, reloadSummary, selfPluginRoot, type ReloadSummary } from '../core/reload-self.ts'
 // The runtime version is a detail, not a hard dependency: the import is
 // resolved lazily so a missing optional peer can never stop the plugin from
 // loading.
 import { isExperimentalName } from '../risk/recency.ts'
-import type { GuardState } from '../data/store.ts'
+import type { GuardState, JournalRecord } from '../data/store.ts'
 import { computeRevision, type RevisionFacts } from '../core/change-guard.ts'
+import { staysInside } from '../core/path-safe.ts'
 import { DECISION_RELATIVE_PATH } from '../guard/decision.ts'
 import { deriveObservations, deriveRiskInputs } from '../observe/observations.ts'
 import { projectCooccurrence, projectDecisionEvidence } from '../guard/decision-views.ts'
@@ -41,18 +42,21 @@ export class GuardViews extends RecencyFacts {
     })
   }
 
-  protected observations(): Observation[] {
-    return deriveObservations(this.store.readJournalSync(1000))
+  protected observations(events: readonly JournalRecord[] = this.store.readJournalSync(1000)): Observation[] {
+    return deriveObservations(events)
   }
 
-  protected riskInputs(): Array<{
+  protected riskInputs(events: readonly JournalRecord[] = this.store.readJournalSync(1000)): Array<{
     bundle: string
     experimental: boolean
     lastChangeAt: string
     suspectHits: number
     observations: number
   }> {
-    return deriveRiskInputs(this.rankedSuspectsSync(), this.store.readJournalSync(1000))
+    // 排名与风险共用同一份 journal：面板每 5 秒轮询，旧实现各读一次
+    // 1000 行（observations/riskInputs/ranked 共 3 次 + 快照自身 1 次），
+    // 既贵又可能让三块内容来自不同时刻。
+    return deriveRiskInputs(this.rankedSuspectsSync(events), events)
   }
 
   protected revisionFactsFrom(state: GuardState, journalTail: string): RevisionFacts {
@@ -92,8 +96,8 @@ export class GuardViews extends RecencyFacts {
       // 操作记录（可视化）」）。步骤记录只截尾展示，全量在状态机内。
       steps: this.machine.steps.slice(-12),
       stabilityScore: this.machine.stabilityScore(),
-      observations: this.observations(),
-      riskInputs: this.riskInputs(),
+      observations: this.observations(journalTail),
+      riskInputs: this.riskInputs(journalTail),
       decisionSuspects: this.store.readDecisionSync()?.suspects ?? [],
       cooccurrence: this.cooccurrenceView(),
       journal: journalTail,
@@ -107,14 +111,15 @@ export class GuardViews extends RecencyFacts {
         reason: d.reason,
         crashSeq: d.crashSeq,
         disabledAt: d.disabledAt,
-      })),      partitions: readPartitionIndex(this.profileDir),
+      })),
+      partitions: readPartitionIndex(this.profileDir),
       backupPolicy: {
         versionedBackups: this.config.versionedBackups,
         retain: this.config.backupRetain,
         // customRoot 的判定：环境变量或配置了自定义根 ⇒ resolveBackupsDir
         // 会把备份指到分区目录之外。用「备份根不在分区内」反推，避免在
         // 这里重复维护一条 backupRoot 解析规则（单一真相在 store）。
-        customRoot: !this.store.backupsRoot.startsWith(this.store.partitionPath),
+        customRoot: !staysInside(this.store.partitionPath, this.store.backupsRoot),
         root: this.store.backupsRoot,
         configEditorAvailable: this.configEditorAvailable,
       },
@@ -204,7 +209,7 @@ export class GuardViews extends RecencyFacts {
     }
   }
 
-  reloadView(): unknown {
+  reloadView(): Omit<ReloadSummary, 'hmr'> & { hmr: { available: boolean; reason: string } } {
     return {
       ...reloadSummary(this.store.partitionPath, selfPluginRoot() ?? undefined),
       hmr: probeHmr(this.ctx),
@@ -221,7 +226,12 @@ export class GuardViews extends RecencyFacts {
 
   async status(): Promise<unknown> {
     const state = await this.store.readState()
-    const ranked = await this.rankedSuspects()
+    // 一次读盘，四处消费（排名 / 贝叶斯 / 校准 / 预防性读数）：同一份
+    // 状态投影必须来自同一时刻，也避免工具调用时重复读 1000 行 journal。
+    // 排名改用 `rankedSuspectsSync(journal)`：旧实现 `rankedSuspects()`
+    // 自己又读了一次 journal，且与面板的同步排名路径可能给出不同结果。
+    const journal = this.store.readJournalSync(1000)
+    const ranked = this.rankedSuspectsSync(journal)
     return buildStatusOutput({
       profile: this.profileName,
       workspace: this.workspace,
@@ -236,17 +246,20 @@ export class GuardViews extends RecencyFacts {
       decisionFile: DECISION_RELATIVE_PATH,
       decisionEvidence: this.decisionEvidenceView(),
       cooccurrence: this.cooccurrenceView(),
-      bayes: projectBayesViews(this.riskInputs()),
-      calibration: projectCalibrationView(this.store.readJournalSync(1000), this.config.confirmRounds),
+      bayes: projectBayesViews(this.riskInputs(journal)),
+      calibration: projectCalibrationView(journal, this.config.confirmRounds),
       lifecycle: this.lifecycleView(),
       configEditorAvailable: this.configEditorAvailable,
       // 数据面全量（不切片）：截断是渲染策略，不是数据策略。
       conflicts: this.scanConflictsSync(),
       unresolved: this.store.readDecisionSync()?.unresolved ?? [],
       // RQ3 预防性读数（T15-01）：与面板快照同一投影函数（口径不漂移）。
-      preventive: projectPreventive(this.store.readJournalSync(1000)),
+      preventive: projectPreventive(journal),
       // T15-03：schema 版本降级事实（与面板同源）。
       corruption: this.store.corruptionReport(),
+      // v0.20.1：reloadView 此前零消费。命令窗口的 status 现在与面板共用
+      // 同一份「产物新鲜度 + 上次重载」摘要，reload 能力才算闭环。
+      reload: this.reloadView(),
     })
   }
 }

@@ -1,5 +1,5 @@
 import { appendFile, mkdir, readFile, readdir, stat, unlink } from 'node:fs/promises'
-import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs'
+import { appendFileSync, copyFileSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, statSync } from 'node:fs'
 import { isAbsolute, join, resolve } from 'node:path'
 import { writeFileAtomic, withFileLock } from '@deepseek-ai/dsh-atomic-write'
 import { writeFileAtomicSync } from '../core/atomic-sync.ts'
@@ -15,7 +15,7 @@ import type { DecisionSuspect } from '../guard/decision.ts'
 import type { ConflictFinding } from '../guard/conflict-metadata.ts'
 import { readCooccurrenceSync, writeCooccurrenceSync, readObservation, readObservationSync, writeObservation } from '../observe/cooccurrence-store.ts'
 import { cleanStaleLocks, isLockTimeout } from './lock-hygiene.ts'
-import { candidateNames, legacyUnsafeName, pathSafeName } from '../core/path-safe.ts'
+import { candidateNames, legacyUnsafeName, pathSafeName, staysInside } from '../core/path-safe.ts'
 
 /**
  * Journal / state store for dsh-recency-guard.
@@ -74,7 +74,25 @@ export interface JournalEvent {
   bundles?: string[]
   version?: string
   prevVersion?: string
+  /**
+   * 这条变更事件的证据来源（v0.20.2）。
+   *
+   * `version`（缺省）= 版本号变化；`runtime-stamp` = 版本没变，但本地
+   * `link:`/`file:` 包的运行文件指纹变了（同版本改代码的盲区）。
+   * 旧 journal 没有该字段 ⇒ 按 `version` 解释，不能把它当成「没有证据」。
+   */
+  evidence?: 'version' | 'runtime-stamp'
   detail?: string
+  /**
+   * 崩溃归因锚点（v0.20.1）：被崩的那次启动的 pid / 启动时刻。
+   *
+   * 一次崩溃会留下两条 `crash-detected`（退出处理器当场一条、下次启动
+   * 补写一条）；观测层若只按「当前启动」归因，会把下一次启动误标成崩溃。
+   * 老 journal 没有这两个字段 ⇒ 消费方必须回退到 `at` / detail 里的
+   * 「启动于 …」解析，不许把「缺失」当成「当前启动」。
+   */
+  pid?: number
+  startedAt?: string
   [k: string]: unknown
 }
 
@@ -106,6 +124,20 @@ export interface GuardState {
   /** Bundles re-enabled after stabilization. */
   restored: string[]
   /**
+   * 本地 `link:`/`file:` 包的运行文件指纹（v0.20.2）。
+   *
+   * 版本 diff 对「同版本改本地代码」是瞎的：`link:` 包不经过 npm 安装，
+   * `package.json` 的版本号可以一直不变，但 `dist/index.js` 已经换了。
+   * 这里保存每个本地包上一次被观测到的 `version|mtime|bytes`，下一次
+   * `recordChanges()` 对不上时写一条 `update`（`evidence: 'runtime-stamp'`），
+   * 让 recency 排序知道「它刚变过」。
+   *
+   * 只收录本地依赖（`link:` / `file:` / `workspace:` 或 node_modules 里的
+   * 符号链接），不对远程安装包做全量 stat：那会把每次 npm 重装都误报成
+   * 代码变更。缺省 = 尚未建立基线，不伪造事件。
+   */
+  bundleStamps?: Record<string, string>
+  /**
    * 级联刹车回滚待执行标记（v0.18 T16-12）。
    *
    * 崩溃路径（exit 处理器）上只能同步落盘，而回滚需要插件管理器的异步
@@ -114,6 +146,14 @@ export interface GuardState {
    * 执行成功后清零。缺省（旧 state）按 false 处理，不构造假值。
    */
   rollbackArmed?: boolean
+  /**
+   * 回滚时必须保留关闭的头号嫌疑（v0.20.1）。
+   *
+   * 两条刹车通道（哨兵崩溃 / 异常终止）都在「到顶」时置位。旧实现回滚时
+   * 从 `autoDisabled` 末尾或旧决策猜 head；名单被保留后猜错会放回真正
+   * 致崩的插件。显式记录 prime，回滚只信它。
+   */
+  rollbackPrime?: string
   /** Exit code of the last run, when it ended badly. */
   lastExitCode?: number
   /** True when the previous run ended with a non-zero exit code. */
@@ -234,9 +274,31 @@ export function emptyState(): GuardState {
   return { bootMarker: null, crashSeq: 0, autoDisabled: [], stabilized: false, restored: [] }
 }
 
+/**
+ * state.json 的持久化投影。
+ *
+ * `corrupt` 是**读取端**的降级标记，不是文件字段：把降级空态重新写回
+ * 磁盘时若连它一起序列化，一次坏文件就会让后续每次启动都以为「仍然坏」，
+ * 即使文件早已被安全空态覆盖。因此写盘前必须剥掉它。
+ */
+function persistedState(state: GuardState): Omit<GuardState, 'corrupt'> {
+  const { corrupt: _corrupt, ...rest } = state
+  return { ...rest, schemaVersion: SCHEMA_VERSION }
+}
+
 // 再导出：历史 import 站点（tests/unit/store-lock.test.ts / index.ts）保持稳定。
 export { cleanStaleLocks, isLockTimeout } from './lock-hygiene.ts'
 export type { StaleLockReport } from './lock-hygiene.ts'
+
+/** snapshot.json 的合法形状：`{ [bundle]: version }`，不能是数组/标量/嵌套对象。 */
+function isVersionMap(value: unknown): value is Record<string, string> {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    !Array.isArray(value) &&
+    Object.values(value as Record<string, unknown>).every((v) => typeof v === 'string')
+  )
+}
 
 export class Store {
   /** profile 根目录下的守护目录（分区索引与归档都在这里）。 */
@@ -266,7 +328,7 @@ export class Store {
    * - 供 status / 面板投影成 `corrupt` 字段，让「文件坏了」可被看见，
    *   而不是只能从「怎么突然什么都没了」反推。
    */
-  readonly corruption = { state: false, decision: false }
+  readonly corruption = { state: false, decision: false, snapshot: false }
   /** 已知损坏的文件路径（面板/工具展示用，去重）。 */
   private readonly corruptionPaths = new Set<string>()
   /**
@@ -307,8 +369,13 @@ export class Store {
   }
 
   /** 损坏事实的快照（只读投影：status / 面板用）。 */
-  corruptionReport(): { state: boolean; decision: boolean; files: string[] } {
-    return { state: this.corruption.state, decision: this.corruption.decision, files: [...this.corruptionPaths] }
+  corruptionReport(): { state: boolean; decision: boolean; snapshot: boolean; files: string[] } {
+    return {
+      state: this.corruption.state,
+      decision: this.corruption.decision,
+      snapshot: this.corruption.snapshot,
+      files: [...this.corruptionPaths],
+    }
   }
 
   /**
@@ -317,9 +384,24 @@ export class Store {
    * 为什么去重：快照每 5 秒读一次 state，若每次都写一条 note，一天能写
    * 一万条同一事实的日志，把真正的证据冲掉。每个 (文件, 版本) 只报一次。
    */
-  private noteCorruption(kind: 'state' | 'decision', file: string, version: unknown): void {
+  /** 读端降级标记的恢复：重建出可信基线后，清除该 kind 的「待处理」状态。 */
+  clearCorruption(kind: 'state' | 'decision' | 'snapshot'): void {
+    this.corruption[kind] = false
+  }
+
+  private noteCorruption(kind: 'state' | 'decision' | 'snapshot', file: string, version: unknown): void {
     this.corruption[kind] = true
     this.corruptionPaths.add(file)
+    // 先保留现场：未知 schema / 读坏的文件在本次启动随后会被 updateState
+    // 覆盖。只报「不覆盖」而实际覆盖，等于把唯一可复核的证据也删掉。
+    // 复制而不是改名：原路径仍是宿主期望的文件名，`.corrupt` 只是副本。
+    try {
+      const source = kind === 'state' ? this.statePath : kind === 'decision' ? this.decisionPath : this.snapshotPath
+      const target = `${source}.corrupt`
+      if (existsSync(source) && !existsSync(target)) copyFileSync(source, target)
+    } catch {
+      /* best effort：保留现场失败不能阻断启动 */
+    }
     const key = `${kind}:${String(version)}`
     if (this.reportedCorruption.has(key)) return
     this.reportedCorruption.add(key)
@@ -428,8 +510,16 @@ export class Store {
   async readSnapshot(): Promise<Record<string, string>> {
     if (!existsSync(this.snapshotPath)) return {}
     try {
-      return JSON.parse(await readFile(this.snapshotPath, 'utf8'))
+      const parsed: unknown = JSON.parse(await readFile(this.snapshotPath, 'utf8'))
+      if (!isVersionMap(parsed)) {
+        this.noteCorruption('snapshot', 'snapshot.json', 'invalid-shape')
+        return {}
+      }
+      return parsed
     } catch {
+      // 读坏不能静默当「空基线」：否则下一次 recordChanges 会把所有已装
+      // bundle 当成新安装写进 journal，污染 recency 排名。
+      this.noteCorruption('snapshot', 'snapshot.json', 'invalid-json')
       return {}
     }
   }
@@ -473,14 +563,21 @@ export class Store {
 
   async writeSnapshot(snap: Record<string, string>): Promise<void> {
     await writeFileAtomic(this.snapshotPath, JSON.stringify(snap, null, 2), { mode: 0o644 })
+    this.clearCorruption('snapshot')
   }
 
   /** Read the version snapshot synchronously. */
   readSnapshotSync(): Record<string, string> {
     try {
       if (!existsSync(this.snapshotPath)) return {}
-      return JSON.parse(readFileSync(this.snapshotPath, 'utf8'))
+      const parsed: unknown = JSON.parse(readFileSync(this.snapshotPath, 'utf8'))
+      if (!isVersionMap(parsed)) {
+        this.noteCorruption('snapshot', 'snapshot.json', 'invalid-shape')
+        return {}
+      }
+      return parsed
     } catch {
+      this.noteCorruption('snapshot', 'snapshot.json', 'invalid-json')
       return {}
     }
   }
@@ -507,7 +604,8 @@ export class Store {
       // 崩溃路径读到这里的人正是「下一次启动的恢复判定」—— 读到空 state
       // 等于把崩溃证据清零，崩溃循环立刻失去升级依据。
       // 临时文件 + rename 保持同步语义（不加 await），只把窗口消灭掉。
-      writeFileAtomicSync(this.statePath, JSON.stringify({ ...state, schemaVersion: SCHEMA_VERSION }, null, 2))
+      writeFileAtomicSync(this.statePath, JSON.stringify(persistedState(state), null, 2))
+      this.clearCorruption('state')
     } catch {
       /* best effort */
     }
@@ -517,7 +615,11 @@ export class Store {
   writeSnapshotSync(snap: Record<string, string>): void {
     try {
       if (!existsSync(this.dir)) mkdirSync(this.dir, { recursive: true })
-      writeFileSync(this.snapshotPath, JSON.stringify(snap, null, 2), 'utf8')
+      // 与 state 同一纪律：崩溃路径的同步写也必须原子提交。`writeFileSync`
+      // 先截断后写，崩溃中断会留下半份 JSON；下一次启动把它读成「空基线」，
+      // 所有 bundle 被当成新安装，recency 排名整体失真。
+      writeFileAtomicSync(this.snapshotPath, JSON.stringify(snap, null, 2))
+      this.clearCorruption('snapshot')
     } catch {
       /* best effort */
     }
@@ -530,12 +632,16 @@ export class Store {
     try {
       return this.parseState(await this.readText(this.statePath))
     } catch {
-      return emptyState()
+      // 非法 JSON 也是「读坏」：保留现场并留痕，不能静默当空态（否则
+      // 崩溃计数与自动关闭名单被清零，下一次决策从错误基线出发）。
+      this.noteCorruption('state', 'state.json', 'invalid-json')
+      return { ...emptyState(), corrupt: true }
     }
   }
 
   async writeState(state: GuardState): Promise<void> {
-    await writeFileAtomic(this.statePath, JSON.stringify({ ...state, schemaVersion: SCHEMA_VERSION }, null, 2), { mode: 0o644 })
+    await writeFileAtomic(this.statePath, JSON.stringify(persistedState(state), null, 2), { mode: 0o644 })
+    this.clearCorruption('state')
   }
 
   /**
@@ -544,9 +650,9 @@ export class Store {
    * 三条路径（T15-03 判据）：
    * - `schemaVersion === 1` ⇒ 正常；
    * - **缺失** ⇒ 按 v1 读（v0.16 及更早的文件没有该字段，老 profile 必须能读）；
-   * - **其它值** ⇒ 返回 `{...emptyState(), corrupt:true}`（**不覆盖文件**）、
-   *   写一条 degraded journal note。为什么不能「尽力解释」：`crashSeq` /
-   *   `autoDisabled` 的语义可能在新版本里已变，按旧语义解释会做出错误恢复决策。
+   * - **其它值** ⇒ 返回 `{...emptyState(), corrupt:true}`（先把原文件复制为
+   *   `.corrupt` 保留现场）、写一条 degraded journal note。为什么不能「尽力解释」：
+   *   `crashSeq` / `autoDisabled` 的语义可能在新版本里已变，按旧语义解释会做出错误恢复决策。
    */
   private parseState(text: string): GuardState {
     const parsed = parseStateText(text)
@@ -594,17 +700,38 @@ export class Store {
   markCrashedSync(exitCode: number): void {
     try {
       const cur = this.readStateSync()
+      // PID 可能被 OS 复用：只有 marker 的启动时刻不早于「本进程启动前
+      // 1 秒」才属于当前这轮。旧进程残留的 marker 若 pid 恰好相同，直接
+      // 沿用会把崩溃年龄算成上一轮的存活时长（诊断恒偏大）。
+      const processStartedAt = Date.now() - process.uptime() * 1000
+      const markerStartedAt =
+        cur.bootMarker !== null && typeof cur.bootMarker.startedAt === 'string'
+          ? Date.parse(cur.bootMarker.startedAt)
+          : Number.NaN
+      const sameRunMarker =
+        cur.bootMarker !== null &&
+        cur.bootMarker.pid === process.pid &&
+        Number.isFinite(markerStartedAt) &&
+        markerStartedAt >= processStartedAt - 1000
+      const marker = sameRunMarker
+        ? cur.bootMarker!
+        : { startedAt: new Date(processStartedAt).toISOString(), pid: process.pid }
       const next: GuardState = {
         ...cur,
-        bootMarker: { startedAt: new Date().toISOString(), pid: process.pid },
+        // 保留本轮真实启动时刻：崩溃处理器里的 `now` 是退出时刻，若把它
+        // 写成 startedAt，下一轮面板会把「启动于」显示成崩溃瞬间，年龄
+        // 诊断恒为 0。只有 marker 缺失/属于别的进程时才用启动时刻兜底。
+        bootMarker: marker,
         lastExitCode: exitCode,
         // The previous run ended badly; the next boot reads this to decide how
         // many suspects to disable.
         crashedRun: true,
       }
-      const tmp = `${this.statePath}.tmp`
-      writeFileSync(tmp, JSON.stringify({ ...next, schemaVersion: SCHEMA_VERSION }, null, 2), 'utf8')
-      renameSync(tmp, this.statePath)
+      // 旧实现用固定的 `state.json.tmp` + writeFileSync/rename：fixed tmp
+      // 在 exit 处理器与异步 updateState 交叠时会互相截断，且没有 fsync，
+      // 断电后 rename 过去的目标可能为空。reuse 同一原子写（唯一临时名 +
+      // fsync）比再维护一条崩溃写路径更安全。
+      writeFileAtomicSync(this.statePath, JSON.stringify(persistedState(next), null, 2))
     } catch {
       /* best effort: without the marker the next boot simply starts fresh */
     }
@@ -652,6 +779,7 @@ export class Store {
       // 这里是**最不能撕**的一个文件：守护行的 `disabled` 表达式在
       // import 模块之前读它，读到半个 JSON ⇒ catch ⇒ 放行 ⇒ 崩溃重演。
       writeFileAtomicSync(this.decisionPath, JSON.stringify({ ...decision, schemaVersion: SCHEMA_VERSION }, null, 2))
+      this.clearCorruption('decision')
     } catch {
       /* best effort */
     }
@@ -696,6 +824,7 @@ export class Store {
         const current = this.readDecisionSync()
         const next = mutate(current)
         await writeFileAtomic(this.decisionPath, JSON.stringify({ ...next, schemaVersion: SCHEMA_VERSION }, null, 2), { mode: 0o644 })
+        this.clearCorruption('decision')
         return next
       },
       { waitMs: 3000 },
@@ -748,7 +877,11 @@ export class Store {
       const dir = join(this.backupsDir, 'versions', pathSafeName(bundle))
       await mkdir(dir, { recursive: true })
       const stamp = new Date().toISOString().replace(/[:.]/g, '-')
-      const file = join(dir, `${pathSafeName(version) || 'unknown'}@${stamp}.json`)
+      const base = join(dir, `${pathSafeName(version) || 'unknown'}@${stamp}`)
+      let file = `${base}.json`
+      // 同毫秒两次写同一版本会算出同一文件名，后一份覆盖前一份，
+      // 时间线备份悄悄少一条。追加序号而不是覆盖。
+      for (let suffix = 2; existsSync(file); suffix += 1) file = `${base}-${suffix}.json`
       await writeFileAtomic(
         file,
         JSON.stringify({ bundle, version, savedAt: new Date().toISOString(), config }, null, 2),
@@ -811,9 +944,13 @@ export class Store {
   /** 每插件保留最近 `retain` 份，删最旧。best-effort：删不掉就留着。 */
   private async pruneVersionedBackups(bundle: string, retain: number): Promise<void> {
     try {
+      // 防御性钳制：调用方可能绕过 config 归一化直接传 0 / 负数 / NaN。
+      // 旧实现 `rows.slice(0, rows.length - retain)` 在 retain<0 时会删光
+      // 全部备份（rows.length - (-1) = length+1）。至少保留 1 份。
+      const keep = Math.max(1, Number.isFinite(retain) ? Math.trunc(retain) : 5)
       const rows = await this.listVersionedBackups(bundle)
-      if (rows.length <= retain) return
-      for (const row of rows.slice(0, rows.length - retain)) {
+      if (rows.length <= keep) return
+      for (const row of rows.slice(0, rows.length - keep)) {
         try {
           await unlink(row.file)
         } catch {
@@ -829,11 +966,27 @@ export class Store {
     // 三级候选（TD-7 迁移）：64 位指纹新名 → 8 位指纹旧名 → 前指纹时代
     // 的不安全投影位置。每一级只读，让升级后各时期的存量备份都能取回。
     const candidates = candidateNames(bundle).flatMap((n) => [join(this.backupsDir, `${n}.json`)])
-    candidates.push(join(this.backupsDir, `${legacyUnsafeName(bundle)}.json`))
+    // 旧版不安全投影允许 `/` 和 `..`：`../x` 这类 bundle 名会让读取跳到
+    // 备份目录之外，读到任意 JSON。存量兼容只对仍落在 backupsDir 内的
+    // 路径开放；越界候选直接丢掉（宁可少读一份旧备份，也不越界读文件）。
+    const legacy = join(this.backupsDir, `${legacyUnsafeName(bundle)}.json`)
+    if (staysInside(this.backupsDir, legacy)) candidates.push(legacy)
     for (const file of candidates) {
       if (!existsSync(file)) continue
       try {
-        return JSON.parse(await readFile(file, 'utf8'))
+        const parsed: unknown = JSON.parse(await readFile(file, 'utf8'))
+        // 备份文件也可能被手改成数组/标量；形状不对时试下一个候选，
+        // 而不是把 `undefined.config` 当成「这份插件没有配置」上屏。
+        if (
+          typeof parsed !== 'object' ||
+          parsed === null ||
+          typeof (parsed as { bundle?: unknown }).bundle !== 'string' ||
+          typeof (parsed as { savedAt?: unknown }).savedAt !== 'string' ||
+          !('config' in (parsed as Record<string, unknown>))
+        ) {
+          continue
+        }
+        return parsed as { bundle: string; savedAt: string; config: unknown }
       } catch {
         /* 试下一个候选：损坏的新文件不该让旧位置的可用备份被忽略 */
       }
@@ -903,20 +1056,50 @@ export function bundleVersionsSync(profileDir: string): Record<string, string> {
   const nm = join(profileDir, 'node_modules')
   if (!existsSync(nm)) return out
   for (const name of declared) {
-    const version = readPackageVersion(join(nm, ...name.split('/')))
+    const dir = packageDir(profileDir, name)
+    if (dir === null) continue
+    const version = readPackageVersion(dir)
     if (version) out[name] = version
   }
   return out
 }
 
+/**
+ * 声明依赖在 node_modules 里的真实目录；越界名（`../x`、绝对路径拆段）
+ * 一律返回 null。
+ *
+ * 依赖名来自 profile 的 `package.json`，是**可被手改的输入**。旧实现直接
+ * `join(nm, ...name.split('/'))`，一个 `"../../etc"` 就能让版本读取/时间戳
+ * 跑到 profile 之外；这里用 `staysInside` 做语义判定（不比较字符串前缀）。
+ */
+function packageDir(profileDir: string, name: string): string | null {
+  const segments = name.split('/')
+  // `a/../b` 虽然最终仍落在 node_modules 内，但它会悄悄读成另一个包；
+  // 依赖名里的空段/点段一律视作非法，不做路径归一化猜测。
+  if (segments.some((s) => s === '' || s === '.' || s === '..')) return null
+  const nm = join(profileDir, 'node_modules')
+  const dir = join(nm, ...segments)
+  return staysInside(nm, dir) ? dir : null
+}
+
 /** The profile manifest's declared dependency names. */
 export function declaredDependenciesSync(profileDir: string): string[] {
+  return Object.keys(declaredDependencySpecsSync(profileDir))
+}
+
+/** The profile manifest's declared dependency specs（本地协议判定用）。 */
+function declaredDependencySpecsSync(profileDir: string): Record<string, string> {
   try {
     const manifest = JSON.parse(readFileSync(join(profileDir, 'package.json'), 'utf8'))
     const deps = manifest?.dependencies
-    return deps && typeof deps === 'object' ? Object.keys(deps) : []
+    if (!deps || typeof deps !== 'object') return {}
+    const out: Record<string, string> = {}
+    for (const [name, spec] of Object.entries(deps)) {
+      if (typeof spec === 'string') out[name] = spec
+    }
+    return out
   } catch {
-    return []
+    return {}
   }
 }
 
@@ -929,16 +1112,89 @@ function readPackageVersion(dir: string): string | undefined {
   }
 }
 
+/** `link:` / `file:` / `workspace:` / 相对路径 —— 不经过 npm 版本解析的本地包。 */
+function isLocalDependencySpec(spec: string): boolean {
+  return /^(link|file|workspace):/.test(spec) || spec.startsWith('./') || spec.startsWith('../') || spec.startsWith('/')
+}
+
+/**
+ * 本地包的运行指纹：`package.json` + `dist/` / `lib/` 里 JS 产物的
+ * 最新 mtime、总字节数与文件数。
+ *
+ * 为什么需要它：版本 diff 只看 `package.json` 的 `version`。`link:` 包在
+ * 同版本内改 `dist/index.js` 时版本号不变，recency 完全看不见——这正是
+ * `docs/research/06` 里如实登记的业务盲区。指纹不读文件内容（避免启动路径
+ * 上做全量 hash），但对「构建产物被覆盖」这种真实改动足够敏感。
+ */
+export function bundleRuntimeStampsSync(profileDir: string, versions: Record<string, string>): Record<string, string> {
+  const out: Record<string, string> = {}
+  const specs = declaredDependencySpecsSync(profileDir)
+  for (const name of Object.keys(specs)) {
+    const dir = packageDir(profileDir, name)
+    if (dir === null) continue
+    let linked = isLocalDependencySpec(specs[name] ?? '')
+    if (!linked) {
+      try {
+        linked = lstatSync(dir).isSymbolicLink()
+      } catch {
+        linked = false
+      }
+    }
+    if (!linked) continue
+    const version = versions[name]
+    if (!version) continue
+    const stamp = runtimeStampSync(dir)
+    if (stamp !== undefined) out[name] = `${version}|${stamp}`
+  }
+  return out
+}
+
+/** 单个本地包目录的指纹；读不到任何产物时返回 undefined（不伪造）。 */
+function runtimeStampSync(dir: string): string | undefined {
+  const files: string[] = []
+  for (const name of ['package.json', 'index.js', 'index.mjs', 'index.cjs', 'cordis.patch.yml']) {
+    files.push(join(dir, name))
+  }
+  for (const sub of ['dist', 'lib']) {
+    const root = join(dir, sub)
+    try {
+      for (const name of readdirSync(root)) {
+        if (/\.(?:js|mjs|cjs)$/.test(name)) files.push(join(root, name))
+        if (files.length > 256) break
+      }
+    } catch {
+      /* 没有这个产物目录 */
+    }
+  }
+  let latest = 0
+  let bytes = 0
+  let count = 0
+  for (const file of files) {
+    try {
+      const s = statSync(file)
+      if (!s.isFile()) continue
+      latest = Math.max(latest, s.mtimeMs)
+      bytes += s.size
+      count += 1
+    } catch {
+      /* 缺一个产物不拖垮整个指纹 */
+    }
+  }
+  if (count === 0) return undefined
+  return `${latest.toFixed(3)}:${bytes}:${count}`
+}
+
 /**
  * mtimes of the profile's declared dependencies, read SYNCHRONOUSLY.
  * Seeds the ranking when the journal has no install event yet.
  */
 export function bundleMtimesSync(profileDir: string): Record<string, number> {
   const out: Record<string, number> = {}
-  const nm = join(profileDir, 'node_modules')
   for (const name of declaredDependenciesSync(profileDir)) {
+    const dir = packageDir(profileDir, name)
+    if (dir === null) continue
     try {
-      out[name] = statSync(join(nm, ...name.split('/'))).mtimeMs
+      out[name] = statSync(dir).mtimeMs
     } catch {
       /* ignore */
     }

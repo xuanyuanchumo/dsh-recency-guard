@@ -11,10 +11,10 @@ import { computeBuildFreshness, type BuildFreshness } from '../core/build-freshn
 // The runtime version is a detail, not a hard dependency: the import is
 // resolved lazily so a missing optional peer can never stop the plugin from
 // loading.
-import { bundleMtimes, bundleMtimesSync, bundleVersionsSync, declaredDependenciesSync } from '../data/store.ts'
+import { bundleMtimes, bundleMtimesSync, bundleRuntimeStampsSync, bundleVersionsSync, declaredDependenciesSync } from '../data/store.ts'
 import { suspectBundles, rankByRecency, diffVersions, isOfficial, isExperimentalName, describeError } from '../risk/recency.ts'
 import type { BundleLike, RecencyEntry } from '../risk/recency.ts'
-import type { JournalEvent } from '../data/store.ts'
+import type { JournalEvent, JournalRecord } from '../data/store.ts'
 import { type DecisionSuspect } from '../guard/decision.ts'
 import { rankForDecision } from '../guard/decision-evidence.ts'
 import { GUARD_PACKAGE_NAME } from '../guard/guarded-rows.ts'
@@ -32,6 +32,19 @@ const FRESHNESS_TTL_MS = 60_000
 
 
 export class RecencyFacts extends GuardState {
+  /**
+   * 变更检测的单飞队列（v0.20.2）。
+   *
+   * boot 的 `recordChanges()` 与 `plugin-manager/changed` 的 500ms 防抖回调
+   * 共用同一个实例；两次检测若并发，都会读到同一份旧 snapshot，
+   * 各自把同一批 bundle 当成本轮新安装/更新追加进 journal ——
+   * recency 会被重复事件推前，`changeCount` 也会虚高。
+   *
+   * 串行化只约束**本进程**的写者；跨进程仍由 store 的原子写与 journal
+   * 纯追加兜底。前一次失败不阻塞后一次：tail 用 catch 吞掉错误后再接。
+   */
+  private changeTail: Promise<void> = Promise.resolve()
+
   protected buildFreshness(): BuildFreshness {
     const now = Date.now()
     const cached = this.freshnessCache
@@ -102,26 +115,122 @@ export class RecencyFacts extends GuardState {
     }
   }
 
-  protected async versionMap(): Promise<Record<string, string>> {
+  /**
+   * `listBundles()` 的版本映射。返回 `null` = **服务不可用**，不是空世界。
+   *
+   * 旧实现复用 `safeListBundles()`，失败时返回 `[]`，调用方无法区分
+   * 「宿主明确说没有 bundle」和「宿主服务临时挂了」。后者会让 snapshot
+   * 基线被清空、所有插件被记成 remove，下一次启动再记成 install ——
+   * recency 事实被一次瞬断整体污染。
+   */
+  protected async versionMap(): Promise<Record<string, string> | null> {
+    let bundles: BundleLike[]
+    try {
+      bundles = await this.pm.listBundles()
+    } catch (err) {
+      this.noteServiceDegradation('listBundles', err)
+      return null
+    }
     const out: Record<string, string> = {}
-    for (const b of await this.safeListBundles()) {
+    for (const b of bundles) {
       if (b.installed !== false && b.version) out[b.name] = b.version
     }
     return out
   }
 
-  protected async recordChanges(): Promise<void> {
+  protected recordChanges(): Promise<void> {
+    const run = this.changeTail.then(() => this.recordChangesOnce())
+    // 失败只影响当前调用者；队列本身必须继续接下一轮检测。
+    this.changeTail = run.then(
+      () => undefined,
+      () => undefined,
+    )
+    return run
+  }
+
+  private async recordChangesOnce(): Promise<void> {
     const prev = await this.store.readSnapshot()
     const current = await this.versionMap()
+    if (current === null) return
+    // 已有非空基线却突然读到空世界：优先怀疑宿主 listBundles 瞬断，
+    // 而不是相信所有插件都被卸载。保留旧基线，下一轮再对账。
+    if (Object.keys(prev).length > 0 && Object.keys(current).length === 0) {
+      this.noteServiceDegradation('listBundles', new Error('returned an empty bundle set; keeping the previous snapshot baseline'))
+      return
+    }
+    if (this.store.corruptionReport().snapshot) {
+      // 快照不可读 ⇒ 不能把全部 bundle 当新安装写 journal（会污染 recency
+      // 排名）。保留 .corrupt 现场，重建基线，本轮跳过 install/update diff。
+      await this.store.writeSnapshot(current)
+      // 基线已经重建完成；若不清除标记，后续每一轮都会继续走「跳过 diff」，
+      // 长驻会话里此后所有安装/更新都静默丢失。corruptionReport 的
+      // `.corrupt` 现场与 journal note 仍保留，用于事后复核。
+      this.store.clearCorruption('snapshot')
+      return
+    }
     const { install, update } = diffVersions(prev, current)
     const events: JournalEvent[] = []
     for (const i of install) events.push({ kind: 'install', bundle: i.name, version: i.version })
-    for (const u of update) events.push({ kind: 'update', bundle: u.name, version: u.to, prevVersion: u.from })
+    for (const u of update) events.push({ kind: 'update', bundle: u.name, version: u.to, prevVersion: u.from, evidence: 'version' })
     for (const [name, ver] of Object.entries(prev)) {
       if (current[name] === undefined) events.push({ kind: 'remove', bundle: name, version: ver })
     }
+
+    // 同版本本地改动（v0.20.2）：`link:`/`file:` 包不经过 npm 安装，改
+    // `dist/index.js` 时版本号可以不变，版本 diff 完全看不见。用运行文件
+    // 指纹补一条 update，让 recency 与 changeCount 知道「它刚变过」。
+    // 只在已有基线时比较：首次见到该包只建立基线，不伪造一次变更。
+    const state = await this.store.readState()
+    const prevStamps = state.bundleStamps ?? {}
+    // runtime stamp 是**增强证据**，不能让它的 IO/坏 package.json 阻断版本
+    // diff、安装事件与快照提交 —— 那会把「本地探测失败」升级成「整轮变更
+    // 检测丢失」。失败时保留旧 stamp 基线，下一轮再试。
+    let stamps: Record<string, string> = {}
+    let stampFailure: string | null = null
+    try {
+      stamps = bundleRuntimeStampsSync(this.profileDir, current)
+    } catch (err) {
+      stampFailure = describeError(err)
+      this.ctx.logger?.warn?.(`[recency-guard] runtime stamp 计算失败（本轮跳过）：${stampFailure}`)
+    }
+    if (stampFailure === null && Object.keys(prevStamps).length > 0) {
+      for (const [name, stamp] of Object.entries(stamps)) {
+        const old = prevStamps[name]
+        if (old === undefined || old === stamp) continue
+        // 版本本身已经变过的，版本事件已经覆盖；这里只补「同版本」。
+        if (prev[name] !== current[name]) continue
+        events.push({
+          kind: 'update',
+          bundle: name,
+          version: current[name],
+          prevVersion: current[name],
+          evidence: 'runtime-stamp',
+          detail: '同版本本地产物变化（runtime stamp）',
+        })
+      }
+    }
+
+    if (stampFailure !== null) {
+      events.push({
+        kind: 'note',
+        detail: `[recency-guard] runtime stamp 计算失败（本轮跳过同版本本地变更检测）：${stampFailure}`,
+        degraded: true,
+      })
+    }
+
     await this.store.append(events)
     await this.store.writeSnapshot(current)
+    if (!state.corrupt && stampFailure === null) {
+      const nextStamps: Record<string, string> = {}
+      for (const [name, stamp] of Object.entries(stamps)) {
+        if (current[name] !== undefined) nextStamps[name] = stamp
+      }
+      // 只有真的涉及本地包时才写 state：远程安装的常规 profile 每轮启动
+      // 不必为一张空表多一次跨进程加锁写。
+      if (Object.keys(prevStamps).length > 0 || Object.keys(nextStamps).length > 0) {
+        await this.store.updateState((s) => ({ ...s, bundleStamps: nextStamps }))
+      }
+    }
     await this.backupUpdatedConfigs(update)
   }
 
@@ -191,10 +300,14 @@ export class RecencyFacts extends GuardState {
     return rankByRecency(suspects, journal, mtimes)
   }
 
-  rankedSuspectsSync(): RecencyEntry[] {
+  /**
+   * @param journal 可复用的 journal 读结果。面板一次读 1000 行后同时喂给
+   *   排名/观测/风险三个消费者；缺省时才自己读盘（工具、崩溃路径）。
+   */
+  rankedSuspectsSync(journal?: readonly JournalRecord[]): RecencyEntry[] {
     const declared = declaredDependenciesSync(this.profileDir)
     const versions = bundleVersionsSync(this.profileDir)
-    const journal = this.journalRecencySync()
+    const recency = this.journalRecencySync(journal)
     const mtimes = bundleMtimesSync(this.profileDir)
 
     const suspects: BundleLike[] = declared
@@ -204,12 +317,14 @@ export class RecencyFacts extends GuardState {
       ? suspects
       : suspects.filter((b) => !isExperimentalName(b.name))
 
-    return rankByRecency(filtered, journal, mtimes)
+    return rankByRecency(filtered, recency, mtimes)
   }
 
-  protected journalRecencySync(): Map<string, { at: string; kind: 'install' | 'update'; version?: string }> {
+  protected journalRecencySync(
+    events: readonly JournalRecord[] = this.store.readJournalSync(1000),
+  ): Map<string, { at: string; kind: 'install' | 'update'; version?: string }> {
     const map = new Map<string, { at: string; kind: 'install' | 'update'; version?: string }>()
-    for (const e of this.store.readJournalSync(1000)) {
+    for (const e of events) {
       if ((e.kind === 'install' || e.kind === 'update') && e.bundle) {
         map.set(e.bundle, { at: e.t, kind: e.kind, version: e.version })
       }

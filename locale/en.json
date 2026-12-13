@@ -11,9 +11,15 @@
     "archive": "Archive & reset",
     "archiveConfirm": "Archive the current artifacts and restart from the latest facts?",
     "archiveDefaultReason": "manual archive from the panel",
+    "confirmTitle": "Confirm destructive action",
+    "confirm": "Confirm",
+    "cancel": "Cancel",
     "conflictNotice": "State changed, so the last action was not executed. The view now shows the latest facts — decide again from them.",
     "conflictDismiss": "Got it",
     "recover": "Recover now",
+    "reload": "Reload plugin",
+    "reloadConfirm": "Reload the guard plugin bundle? The panel will briefly disconnect and come back.",
+    "reloadDefaultReason": "manual reload from the panel",
     "reenable": "Re-enable",
     "empty": "No data",
     "emptyHint": "The guard has not recorded any startup facts yet.",
@@ -89,6 +95,7 @@
     "noSummary": "no summary",
     "ok": "ok",
     "failed": "failed",
+    "skipped": "skipped",
     "running": "running"
   },
   "metrics": {
@@ -134,7 +141,7 @@
     "hint": "From host facts to panel pixels (white box)",
     "journal": "Journal records",
     "journalDetail": "Facts appended line-by-line by the host (synchronous IO on the crash path — survives the crash)",
-    "journalFloor": "Facts appended line-by-line by the host ({n} earlier events not included in this snapshot)",
+    "journalFloor": "Facts appended line-by-line by the host ({n} earlier events in this read window not included in the snapshot)",
     "events": "Event projection",
     "eventsDetail": "Journal tail (up to 40 entries) enters the snapshot",
     "flow": "Semantic flow",
@@ -435,6 +442,7 @@
     "inspectingNotice": "Inspecting recorded facts of partition \"{label}\".",
     "backToCurrent": "Back to the current partition",
     "writeNote": "The data surface (snapshot / graph / archives) is always served by the host for its current workspace; inspecting another partition never changes what the host writes.",
+    "actionsDisabled": "Inspecting another partition: recover / rollback / archive / reload only act on the host's current partition. Return to the current partition first.",
     "count": "{count} partitions"
   },
   "archives": {

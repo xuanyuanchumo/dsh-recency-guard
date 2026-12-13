@@ -81,7 +81,31 @@ export interface Observation {
   at: string
   /** 该次启动是否崩溃结束。 */
   crashed: boolean
-  /** 若崩溃后成功启动，恢复耗时（毫秒）。 */
+  /**
+   * 该次启动的 pid（从 `dsh 启动 pid=N` 解析；旧 journal 缺失时为 undefined）。
+   *
+   * 为什么需要它：崩溃记录有两种写法 —— 退出处理器当场写一条 `crash-detected`，
+   * 下一次启动又会写一条「上次运行以退出码 N 结束」的检测记录。没有 pid 时
+   * 只能按「最近一条启动」归因，会把**下一次**启动误标成崩溃（实测 journal
+   * 里两个 pid 连续启动、崩溃记录却属于前一个）。pid 让归因变成精确匹配。
+   */
+  pid?: number
+  /**
+   * 崩溃时刻（ISO）。只有 `crashTimeReliable=true` 时才能用于间隔/恢复统计。
+   *
+   * 哨兵记录带 `at`（退出处理器写哨兵的时刻）⇒ 可信；异常终止记录只在
+   * **下一次启动**被发现，`t` 是检测时刻而不是死亡时刻 ⇒ 不可信，不能拿它
+   * 当恢复耗时或生存分析的间隔。
+   */
+  crashedAt?: string
+  /** `crashedAt` 是否是可复核的死亡时刻（而非下次启动的检测时刻）。 */
+  crashTimeReliable?: boolean
+  /**
+   * 崩溃后下一次**未再崩溃**的启动与本崩溃之间的间隔（毫秒）。
+   *
+   * 只有可靠崩溃时刻 + 下一轮启动最终没有崩溃时才给出；否则缺席
+   * （`meanRecoveryTime` 汇总时按「不可判定」处理，绝不补 0）。
+   */
   recoveryMs?: number
   /** 该次崩溃是否被守护检出。 */
   detected?: boolean

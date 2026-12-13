@@ -24,7 +24,7 @@
 import { mkdtempSync, rmSync, existsSync, mkdirSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { projectKey, normalizeWorkspace, partitionDir, projectLabel } from '../../src/host/core/isolation.ts'
+import { projectKey, normalizeWorkspace, partitionDir, projectLabel, readPartitionIndex } from '../../src/host/core/isolation.ts'
 import { writePointer, pointerPath, readPointer } from '../../src/host/guard/decision.ts'
 import { readFileSync, writeFileSync } from 'node:fs'
 
@@ -97,6 +97,25 @@ function main() {
   {
     check('C 盘与 D 盘同路径不同键', projectKey('C:/Projects/Alpha') !== projectKey('D:/Projects/Alpha'))
     check('嵌套路径与父路径不同键', projectKey('D:/Projects/Alpha/sub') !== projectKey('D:/Projects/Alpha'))
+  }
+
+  console.log('\n== J7 分区索引里的恶意键不得拼出越界路径 ==')
+  {
+    mkdirSync(join(profileDir, '.recency-guard'), { recursive: true })
+    writeFileSync(
+      join(profileDir, '.recency-guard', 'partitions.json'),
+      JSON.stringify({
+        schemaVersion: 1,
+        partitions: [
+          { key: '../../escape', workspace: 'D:/x', label: 'x', firstSeenAt: 't', lastSeenAt: 't' },
+          { key: keyA, workspace: workspaceA, label: 'Alpha', firstSeenAt: 't', lastSeenAt: 't' },
+        ],
+      }),
+      'utf8',
+    )
+    const index = readPartitionIndex(profileDir)
+    check('非法分区键被索引读取过滤', index.partitions.length === 1 && index.partitions[0]?.key === keyA, index.partitions)
+    check('partitionDir 不把非法键拼进真实路径', !partitionDir(profileDir, '../../escape').includes('escape'))
   }
 
   try {

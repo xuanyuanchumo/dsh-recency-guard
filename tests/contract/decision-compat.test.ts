@@ -138,6 +138,21 @@ function main() {
       }) === false,
     )
     check(
+      '指针里的 .. 回溯被拒绝（不读 profile 之外的 JSON）',
+      evalGuard(expr, {
+        [POINTER]: JSON.stringify({ partitionKey: 'x', decisionPath: '../../outside.json' }),
+        [DECISION]: decisionFile({ disable: ['dsh-foo'] }),
+      }) === false,
+      'traversal pointer must fail open without reading outside',
+    )
+    check(
+      '指针里的反斜杠/盘符被拒绝（Windows 路径不能绕过）',
+      evalGuard(expr, {
+        [POINTER]: JSON.stringify({ partitionKey: 'x', decisionPath: '..\\\\outside.json' }),
+        [DECISION]: decisionFile({ disable: ['dsh-foo'] }),
+      }) === false,
+    )
+    check(
       'disable 不是数组 ⇒ 放行（不把畸形数据当命中）',
       evalGuard(expr, {
         [POINTER]: pointerFile(),
@@ -161,6 +176,24 @@ function main() {
     const scopedExpr = guardExpression('@scope/pkg-name')
     const files = { [POINTER]: pointerFile(), [DECISION]: decisionFile({ disable: ['@scope/pkg-name'] }) }
     check('scoped 包名可正确拦截', evalGuard(scopedExpr, files) === true)
+
+    // 包名是不可信输入：换行/引号必须变成合法的 JS 字面量，而不是把
+    // `new Function` 的源码撕成语法错误。
+    const hostile = "dsh-evil\n'); process.exit(1); //"
+    const hostileExpr = guardExpression(hostile)
+    const hostileFiles = { [POINTER]: pointerFile(), [DECISION]: decisionFile({ disable: [hostile] }) }
+    let hostileResult: unknown
+    let hostileThrew: unknown
+    try {
+      hostileResult = evalGuard(hostileExpr, hostileFiles)
+    } catch (error) {
+      hostileThrew = error
+    }
+    check('hostile bundle name is a valid JS literal and still matches', hostileThrew === undefined && hostileResult === true, {
+      threw: hostileThrew,
+      result: hostileResult,
+      expr: hostileExpr,
+    })
   }
 
   console.log(`\n${failures === 0 ? 'ALL PASS' : `${failures} FAILURES`}`)

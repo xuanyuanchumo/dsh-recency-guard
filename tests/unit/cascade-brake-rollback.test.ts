@@ -29,7 +29,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { abnormalExitDecision, assessConfidence, escalationExhausted } from '../../src/host/guard/recovery-policy.ts'
 import { abnormalRecoveryVerdict } from '../../src/host/guard/abnormal-boot.ts'
-import { rollbackToPreCrash } from '../../src/host/guard/recovery-actions.ts'
+import { rollbackToPreCrash, restoreDisabledExceptPrime } from '../../src/host/guard/recovery-actions.ts'
 import type { RecencyEntry } from '../../src/host/risk/recency.ts'
 
 let failures = 0
@@ -90,13 +90,15 @@ async function main(): Promise<void> {
     try {
       const partition = join(profile, '.recency-guard', 'projects', 'part-a')
       mkdirSync(partition, { recursive: true })
-      // 预置 state：3 个被关插件（头号嫌疑 c 在最后）。
+      // 预置 state：3 个被关插件（头号嫌疑 c 由 rollbackPrime 显式指定）。
       writeFileSync(
         join(partition, 'state.json'),
         JSON.stringify({
           schemaVersion: 1,
           bootMarker: null,
           crashSeq: 5,
+          rollbackArmed: true,
+          rollbackPrime: 'c',
           autoDisabled: [
             { name: 'a', disabledAt: '2026-01-01T00:00:00.000Z', reason: 'auto-recency', crashSeq: 4 },
             { name: 'b', disabledAt: '2026-01-01T00:00:00.000Z', reason: 'auto-recency', crashSeq: 4 },
@@ -134,7 +136,8 @@ async function main(): Promise<void> {
         warn: () => {},
         toJson: (v: unknown) => v,
       }
-      const result = await rollbackToPreCrash(deps as never, 'c')
+      // headSuspect 传 null：强制走 state.rollbackPrime，钉住「刹车时记录的头号」。
+      const result = await rollbackToPreCrash(deps as never, null)
       check('回滚启用除头号外的全部（a、b）', result.reenabled.length === 2 && result.reenabled.includes('a') && result.reenabled.includes('b'), result)
       check('头号嫌疑 c 保持关闭', result.keptDisabled.length === 1 && result.keptDisabled[0] === 'c', result)
       check('插件管理器收到启用调用且不含头号', calls.filter((c) => c.enabled).length === 2 && !calls.some((c) => c.name === 'c'), calls)
@@ -142,6 +145,77 @@ async function main(): Promise<void> {
       const state = JSON.parse(readFileSync(join(partition, 'state.json'), 'utf8'))
       check('state.autoDisabled 收敛为仅头号嫌疑', state.autoDisabled.length === 1 && state.autoDisabled[0].name === 'c', state.autoDisabled)
       check('state.rollbackArmed 被清除', state.rollbackArmed === undefined, state)
+      check('state.rollbackPrime 被清除', state.rollbackPrime === undefined, state)
+      // 回滚回到已知状态：计数清零，否则下一次崩溃立即再次触发刹车。
+      check('state.crashSeq 清零', state.crashSeq === 0, state.crashSeq)
+      check('state.abnormalExitSeq 清零', state.abnormalExitSeq === 0, state.abnormalExitSeq)
+    } finally {
+      rmSync(profile, { recursive: true, force: true })
+    }
+  }
+
+  console.log('\n== 稳定恢复：首要嫌疑取名单第一个（v0.20.1 修复）==')
+  {
+    const profile = mkdtempSync(join(tmpdir(), 'rg-restore-prime-'))
+    try {
+      const partition = join(profile, '.recency-guard', 'projects', 'part-a')
+      mkdirSync(partition, { recursive: true })
+      // 名单按「先关 head、再追加次级」写入：a 是头号，c 是最后追加的次级。
+      writeFileSync(
+        join(partition, 'state.json'),
+        JSON.stringify({
+          schemaVersion: 1,
+          bootMarker: null,
+          crashSeq: 3,
+          autoDisabled: [
+            { name: 'a', disabledAt: '2026-01-01T00:00:00.000Z', reason: 'auto-recency', crashSeq: 2 },
+            { name: 'b', disabledAt: '2026-01-01T00:00:00.000Z', reason: 'auto-recency', crashSeq: 3 },
+            { name: 'c', disabledAt: '2026-01-01T00:00:00.000Z', reason: 'auto-recency', crashSeq: 3 },
+          ],
+          stabilized: false,
+          restored: [],
+        }),
+        'utf8',
+      )
+      const calls: string[] = []
+      let publishedSuspects: Array<{ bundle: string }> = []
+      const deps = {
+        store: {
+          readState: async () => JSON.parse(readFileSync(join(partition, 'state.json'), 'utf8')),
+          updateState: async (mutator: (s: Record<string, unknown>) => unknown) => {
+            const s = JSON.parse(readFileSync(join(partition, 'state.json'), 'utf8'))
+            const next = mutator(s) as Record<string, unknown>
+            writeFileSync(join(partition, 'state.json'), JSON.stringify({ ...s, ...next }, null, 2), 'utf8')
+          },
+          append: async () => {},
+          readBackup: async () => null,
+        },
+        pluginManager: {
+          setBundleEnabled: async (name: string) => {
+            calls.push(name)
+            return { application: 'applied' }
+          },
+          setPluginEnabled: async () => ({ application: 'applied' }),
+        },
+        suspectRows: async () => [],
+        publishDecision: async (suspects: Array<{ bundle: string }>) => {
+          publishedSuspects = suspects
+        },
+        transition: () => {},
+        warn: () => {},
+        toJson: (v: unknown) => v,
+      }
+      const result = await restoreDisabledExceptPrime(deps as never)
+      check('头号 = 第一个（a），不是最后追加的 c', result.keptDisabled.length === 1 && result.keptDisabled[0] === 'a', result)
+      check('次级 b、c 被重新启用', result.reenabled.sort().join(',') === 'b,c', result)
+      check('管理器没有启用头号 a', !calls.includes('a'), calls)
+      const state = JSON.parse(readFileSync(join(partition, 'state.json'), 'utf8')) as { autoDisabled: Array<{ name: string }> }
+      check('state.autoDisabled 只剩 a', state.autoDisabled.length === 1 && state.autoDisabled[0].name === 'a', state.autoDisabled)
+      check(
+        '决策文件只保留仍关闭的 a（已恢复的 b/c 不再冒充嫌疑）',
+        publishedSuspects.length === 1 && publishedSuspects[0]?.bundle === 'a',
+        publishedSuspects,
+      )
     } finally {
       rmSync(profile, { recursive: true, force: true })
     }
@@ -195,6 +269,64 @@ async function main(): Promise<void> {
       check('成功回滚的（无：a 被拒、b 是头号）如实报告', result.reenabled.length === 0, result)
       check('头号嫌疑 b 与失败者 a 都留在关闭名单（note 如实）', result.keptDisabled.length === 2 && result.keptDisabled.includes('b') && result.keptDisabled.includes('a'), result)
       check('失败语义不谎报：note 点名未恢复项', result.note.includes('a'), result.note)
+    } finally {
+      rmSync(profile, { recursive: true, force: true })
+    }
+  }
+
+  console.log('\n== 空名单回滚：解除武装、清计数、状态机闭环 ==')
+  {
+    const profile = mkdtempSync(join(tmpdir(), 'rg-rollback-empty-'))
+    try {
+      const partition = join(profile, '.recency-guard', 'projects', 'part-a')
+      mkdirSync(partition, { recursive: true })
+      writeFileSync(
+        join(partition, 'state.json'),
+        JSON.stringify({
+          schemaVersion: 1,
+          bootMarker: null,
+          crashSeq: 4,
+          abnormalExitSeq: 3,
+          autoDisabled: [],
+          stabilized: false,
+          restored: [],
+          rollbackArmed: true,
+          rollbackPrime: 'ghost',
+        }),
+        'utf8',
+      )
+      const stages: string[] = []
+      const published: Array<{ disable: string[]; reason: string }> = []
+      const deps = {
+        store: {
+          readState: async () => JSON.parse(readFileSync(join(partition, 'state.json'), 'utf8')),
+          updateState: async (mutator: (s: Record<string, unknown>) => unknown) => {
+            const s = JSON.parse(readFileSync(join(partition, 'state.json'), 'utf8'))
+            const next = mutator(s) as Record<string, unknown>
+            writeFileSync(join(partition, 'state.json'), JSON.stringify({ ...s, ...next }, null, 2), 'utf8')
+          },
+          append: async () => {},
+          readBackup: async () => null,
+        },
+        pluginManager: {
+          setBundleEnabled: async () => ({ application: 'applied' }),
+          setPluginEnabled: async () => ({ application: 'applied' }),
+        },
+        suspectRows: async () => [],
+        publishDecision: async (suspects: unknown, disable: string[], reason: string) => {
+          published.push({ disable, reason })
+        },
+        transition: (stage: string) => stages.push(stage),
+        warn: () => {},
+        toJson: (v: unknown) => v,
+      }
+      const result = await rollbackToPreCrash(deps as never, null)
+      const state = JSON.parse(readFileSync(join(partition, 'state.json'), 'utf8'))
+      check('空名单回滚如实返回无需回滚', result.note.includes('无需回滚'), result)
+      check('状态机回到 recovered', stages.at(-1) === 'recovered', stages)
+      check('回滚标记被清除', state.rollbackArmed === undefined && state.rollbackPrime === undefined, state)
+      check('崩溃计数清零', state.crashSeq === 0 && state.abnormalExitSeq === 0, state)
+      check('决策面清空为无禁用', published.at(-1)?.reason === 'none' && published.at(-1)?.disable.length === 0, published)
     } finally {
       rmSync(profile, { recursive: true, force: true })
     }

@@ -11,7 +11,7 @@
  *
  * ## 三条必须保持的不变式
  *
- * 1. **首要嫌疑不恢复**：最近被关闭的那个是头号嫌疑，保持关闭直到人确认。
+ * 1. **首要嫌疑不恢复**：名单里第一个被关闭的是头号嫌疑，保持关闭直到人确认。
  * 2. **恢复结果必须如实**（v0.11.2 白盒修复）：只有插件管理器真的返回
  *    `application: 'applied'` 才算成功。此前无条件从 autoDisabled 里删掉，
  *    实测管理器在 HMR 嵌套事务下返回 `failed` 时，state 仍记「已恢复」
@@ -68,18 +68,31 @@ export async function restoreDisabledExceptPrime(deps: RecoveryDeps): Promise<Re
   const auto = state.autoDisabled
   deps.transition('stabilizing', '崩溃后成功启动，准备恢复配置')
   if (auto.length === 0) {
+    // 空名单也要闭环：清掉可能残留的回滚标记，并把状态机从 stabilizing
+    // 收回到 recovered。旧实现直接 return，调用方看到「恢复成功」的返回，
+    // 生命周期却永远停在 stabilizing（面板阶段与事实不一致）。
+    await deps.store.updateState((s) => ({
+      ...s,
+      rollbackArmed: undefined,
+      rollbackPrime: undefined,
+      stabilized: true,
+    }))
     await deps.publishDecision([], [], 'none')
+    deps.transition('recovered', '没有需要恢复的插件')
     return { reenabled: [], keptDisabled: [], note: '没有自动关闭记录。' }
   }
 
-  const disabled = new Set(auto.map((d) => d.name))
   const reenabled: string[] = []
   const keptDisabled: string[] = []
   const failed: string[] = []
 
+  // 头号嫌疑 = 名单里**第一个**被关闭的（崩溃路径按决策顺序写入，head 在前）。
+  // v0.20.1 修复：旧实现取最后一项。升级时先关 head、再追加次级，最后一项
+  // 其实是次级 —— 稳定后会把真正的 head 重新启用，崩溃循环原地复发。
+  const prime = auto[0]?.name ?? null
   for (const d of auto) {
-    // 最近被关闭的那个是头号嫌疑：保持关闭直到人确认（不变式 1）。
-    if (d.name === auto[auto.length - 1]?.name) {
+    // 首要嫌疑保持关闭直到人确认（不变式 1）。
+    if (d.name === prime) {
       keptDisabled.push(d.name)
       continue
     }
@@ -107,7 +120,9 @@ export async function restoreDisabledExceptPrime(deps: RecoveryDeps): Promise<Re
     detail: `重新启用 ${reenabled.join(', ') || '无'}${failed.length > 0 ? `；未启用（管理器拒绝，保留待重试） ${failed.join(', ')}` : ''}`,
   })
   await deps.publishDecision(
-    [...disabled].map((bundle) => ({ bundle, lastChangeAt: '', lastKind: 'install' as const })),
+    // 决策文件只描述「本轮仍被拦截的」，不是历史名单：已成功恢复的插件
+    // 若继续留在 suspects 里，面板会把它们当成仍在关闭的嫌疑展示。
+    [...keptDisabled, ...failed].map((bundle) => ({ bundle, lastChangeAt: '', lastKind: 'install' as const })),
     [...keptDisabled, ...failed],
     keptDisabled.length || failed.length ? 'crash-recovery' : 'none',
   )
@@ -133,7 +148,14 @@ export async function restoreDisabledExceptPrime(deps: RecoveryDeps): Promise<Re
  * 失败者留在名单里等下一轮。
  */
 export async function reenableOne(deps: RecoveryDeps, bundle: string): Promise<unknown> {
-  const rows = await deps.suspectRows([{ bundle, lastChangeAt: '', lastKind: 'install' }])
+  // 逐行启用是「尽量多做」：如果拿不到行清单（管理器瞬态失败），仍然要
+  // 尝试启用组合包本身，否则一个读错误会让整轮恢复卡死、名单永远不动。
+  let rows: Array<{ entryId: string; moduleName: string }> = []
+  try {
+    rows = await deps.suspectRows([{ bundle, lastChangeAt: '', lastKind: 'install' }])
+  } catch (err) {
+    deps.warn(`[recency-guard] 读取 ${bundle} 的插件行失败，继续尝试启用组合包：${describeError(err)}`)
+  }
   const results: unknown[] = []
   try {
     results.push(await deps.pluginManager.setBundleEnabled(bundle, true))
@@ -199,10 +221,29 @@ export async function rollbackToPreCrash(deps: RecoveryDeps, headSuspect: string
   const auto = state.autoDisabled
   deps.transition('stabilizing', '级联刹车：回滚到崩溃前的插件启动状态')
   if (auto.length === 0) {
+    // 名单为空也必须解除武装并闭环状态机：否则下一轮 boot 会反复尝试回滚
+    // 一个空名单，rollbackArmed 永远挂着，阶段也停在 stabilizing。
+    await deps.store.updateState((s) => ({
+      ...s,
+      rollbackArmed: undefined,
+      rollbackPrime: undefined,
+      crashSeq: 0,
+      abnormalExitSeq: 0,
+      stabilized: false,
+    }))
+    // 决策面同步收敛：没有自动关闭项时不应残留旧的禁用名单。
+    await deps.publishDecision([], [], 'none')
+    deps.transition('recovered', '没有自动关闭记录，回滚无需执行')
     return { reenabled: [], keptDisabled: [], failed: [], note: '没有自动关闭记录，无需回滚。' }
   }
-  // 头号嫌疑：传入的优先（本轮判定的头号），否则沿用名单里最后关闭的。
-  const head = headSuspect ?? auto[auto.length - 1]?.name ?? null
+  // 头号嫌疑：显式传入 > 状态里记录的 prime > 名单里的第一个（不是最后一个：
+  // `autoDisabled` 按「先关 head、再追加次级」写入，末尾是次级）。
+  // 候选必须是名单里真实存在的一项：陈旧 prime（上一轮已被恢复/归档）若被
+  // 当成 head，循环里没有任何项命中它，会把全部插件放回、违背「保留头号」。
+  const head =
+    [headSuspect, state.rollbackPrime, auto[0]?.name].find(
+      (name): name is string => typeof name === 'string' && auto.some((d) => d.name === name),
+    ) ?? null
   const reenabled: string[] = []
   const keptDisabled: string[] = []
   const failed: string[] = []
@@ -219,11 +260,16 @@ export async function rollbackToPreCrash(deps: RecoveryDeps, headSuspect: string
 
   // 计数清零：回滚回到已知状态，下一轮崩溃从干净起点升级。
   // crashSeq/abnormalExitSeq 的累计历史在 journal 的 rollback 事件里可查。
+  // v0.20.1 修复：此前只清 rollbackArmed，计数残留导致回滚后下一次崩溃
+  // 立刻再次触发刹车（用户观察到「回滚了但马上又关回去」）。
   await deps.store.updateState((s) => ({
     ...s,
     autoDisabled: s.autoDisabled.filter((d) => d.name === head || failed.includes(d.name)),
     stabilized: false,
     rollbackArmed: undefined,
+    rollbackPrime: undefined,
+    crashSeq: 0,
+    abnormalExitSeq: 0,
   }))
   await deps.store.append({
     kind: 'rollback',
@@ -237,7 +283,8 @@ export async function rollbackToPreCrash(deps: RecoveryDeps, headSuspect: string
   // **下一次**启动时拦截，而不是把整个名单留在文件里（名单与实际
   // 启用状态不一致 = 守护行挡错人）。
   await deps.publishDecision(
-    [...auto].map((d) => ({ bundle: d.name, lastChangeAt: '', lastKind: 'install' as const })),
+    // 同 restore：回滚成功的插件已经放回，不再属于本轮的嫌疑面。
+    [...keptDisabled, ...failed].map((bundle) => ({ bundle, lastChangeAt: '', lastKind: 'install' as const })),
     [...keptDisabled, ...failed],
     keptDisabled.length || failed.length ? 'crash-recovery' : 'none',
   )

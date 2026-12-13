@@ -115,9 +115,9 @@ export class GuardState {
     this.machine.endStep(name, ok, reason)
   }
 
-  /** 一步到位的步骤记录（同步路径用）。 */
-  recordStep(name: LifecycleStepName, ok: boolean, reason?: string, durationMs = 0): void {
-    this.machine.recordStep(name, ok, reason, durationMs)
+  /** 一步到位的步骤记录（同步路径用；skipped 表示按判据跳过，不是失败）。 */
+  recordStep(name: LifecycleStepName, ok: boolean, reason?: string, durationMs = 0, skipped = false): void {
+    this.machine.recordStep(name, ok, reason, durationMs, skipped)
   }
 
   /**

@@ -200,22 +200,60 @@ function sendJson(res: NodeResponse, data: unknown, status = 200): void {
   res.end(body)
 }
 
-/** 读取请求体（宽容：读不到当作空对象，由调用方校验字段）。 */
+/** 请求体上限：动作只有 reason/force/revision，64 KiB 已远超合法输入。 */
+const MAX_BODY_BYTES = 64 * 1024
+
+/** 请求体不可解释（过大/非 JSON/非对象）。动作 handler 据此回 400 而不是 500。 */
+class BadBodyError extends Error {
+  constructor(message: string) {
+    super(message)
+    this.name = 'BadBodyError'
+  }
+}
+
+/**
+ * 读取请求体（宽容读空体，但**不宽容坏体**）。
+ *
+ * 为什么坏体必须抛出而不是返回 null：动作路由把 null 当「没带参数」，
+ * 于是 `archive` / `recover` 这类破坏性动作会带着默认值照常执行 ——
+ * 一个被截断的 JSON 或超限请求不应该被解释成「用户同意默认操作」。
+ * 空请求体仍是合法的（面板的部分按钮不带 body）。
+ */
 async function readBody(req: NodeRequest): Promise<Record<string, unknown> | null> {
   try {
     if (typeof req.on !== 'function') return null
-    const chunks: string[] = []
+    // 按 Buffer 收集再一次性 UTF-8 解码：逐 chunk `String(chunk)` 会在
+    // 多字节字符恰好跨 chunk 时插入替换符，中文 reason 可能变成乱码。
+    const chunks: Buffer[] = []
+    let bytes = 0
     await new Promise<void>((resolve, reject) => {
-      req.on!('data', (chunk: unknown) => chunks.push(String(chunk)))
+      req.on!('data', (chunk: unknown) => {
+        const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk))
+        bytes += buf.byteLength
+        if (bytes > MAX_BODY_BYTES) {
+          reject(new BadBodyError(`请求体超过 ${MAX_BODY_BYTES} 字节上限`))
+          return
+        }
+        chunks.push(buf)
+      })
       req.on!('end', () => resolve())
       req.on!('error', (error: unknown) => reject(error))
     })
-    const text = chunks.join('')
+    const text = Buffer.concat(chunks).toString('utf8')
     if (text === '') return null
-    const parsed = JSON.parse(text)
-    return typeof parsed === 'object' && parsed !== null ? (parsed as Record<string, unknown>) : null
-  } catch {
-    return null
+    let parsed: unknown
+    try {
+      parsed = JSON.parse(text)
+    } catch {
+      throw new BadBodyError('请求体不是合法 JSON')
+    }
+    if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
+      throw new BadBodyError('请求体必须是 JSON 对象')
+    }
+    return parsed as Record<string, unknown>
+  } catch (error) {
+    if (error instanceof BadBodyError) throw error
+    throw new BadBodyError(`读取请求体失败：${error instanceof Error ? error.message : String(error)}`)
   }
 }
 
@@ -304,6 +342,10 @@ async function rejectStaleRevision(ctx: RouteContext, res: NodeResponse, body: R
  * 运行时变成 404。
  */
 function handlerTable(ctx: RouteContext): Record<RouteName, RouteHandler> {
+  /** 动作失败：坏请求体 400，其它执行失败 500（不要把两者混成一个状态）。 */
+  const failAction = (res: NodeResponse, error: unknown): void => {
+    sendJson(res, { ok: false, reason: describe(error) }, error instanceof BadBodyError ? 400 : 500)
+  }
   /**
    * 读面：拿不到数据时请假（`available:false`），不假装没问题。
    *
@@ -337,7 +379,7 @@ function handlerTable(ctx: RouteContext): Record<RouteName, RouteHandler> {
         const reason = typeof body?.reason === 'string' && body.reason.trim() !== '' ? body.reason : '手动归档重置'
         sendJson(res, await ctx.archive(reason))
       } catch (error) {
-        sendJson(res, { ok: false, reason: describe(error) }, 500)
+        failAction(res, error)
       }
     },
     reenable: async (req, res) => {
@@ -354,7 +396,7 @@ function handlerTable(ctx: RouteContext): Record<RouteName, RouteHandler> {
         if (await rejectStaleRevision(ctx, res, body)) return
         sendJson(res, await ctx.reenable(bundle))
       } catch (error) {
-        sendJson(res, { ok: false, reason: describe(error) }, 500)
+        failAction(res, error)
       }
     },
     restore: async (req, res) => {
@@ -364,7 +406,7 @@ function handlerTable(ctx: RouteContext): Record<RouteName, RouteHandler> {
         if (await rejectStaleRevision(ctx, res, body)) return
         sendJson(res, await ctx.restore())
       } catch (error) {
-        sendJson(res, { ok: false, reason: describe(error) }, 500)
+        failAction(res, error)
       }
     },
     recover: async (req, res) => {
@@ -374,7 +416,7 @@ function handlerTable(ctx: RouteContext): Record<RouteName, RouteHandler> {
         if (await rejectStaleRevision(ctx, res, body)) return
         sendJson(res, await ctx.recover())
       } catch (error) {
-        sendJson(res, { ok: false, reason: describe(error) }, 500)
+        failAction(res, error)
       }
     },
     reload: async (req, res) => {
@@ -388,7 +430,7 @@ function handlerTable(ctx: RouteContext): Record<RouteName, RouteHandler> {
         const force = body?.force === true
         sendJson(res, ctx.reload(force, reason))
       } catch (error) {
-        sendJson(res, { ok: false, reason: describe(error) }, 500)
+        failAction(res, error)
       }
     },
   }

@@ -80,6 +80,15 @@ export interface CapabilityRecord {
   /** 次要对外名称（路由/别称）；与 `exposedAs` 并集参与契约比对。 */
   exposedAlsoAs?: readonly string[]
   /**
+   * **只在客户端 bundle 注册**的对外面（如 `tool.call.toolview` keyed slot）。
+   *
+   * 为什么单列：宿主侧的能力契约比对只能看到 host 的 tool / route 注册表，
+   * 看不到 client 的 slots 注册。把它塞进 `exposedAlsoAs` 会让契约永远报
+   * 「清单声明暴露但未注册」——真机面板曾因此常驻一条假缺口。
+   * 客户端面的存在由 `toolview-contract.test.ts` 单独证明，不混进宿主注册集。
+   */
+  clientExposedAs?: readonly string[]
+  /**
    * 该能力经工具暴露时的 action 列表。
    *
    * 工具是**一个**注册名（`TOOL_SURFACE.name`）承载多个业务动作的载体，

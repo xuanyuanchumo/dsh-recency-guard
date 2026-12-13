@@ -6,7 +6,7 @@
 ## 1. 发布前置检查（每次更新必跑）
 
 ```bash
-npm test          # 四层分层测试（Core 42 / Host 10 / Client 24 / Contract 8 = 84）
+npm test          # 四层分层测试（Core 49 / Host 11 / Client 30 / Contract 11 = 101；以输出为准）
 npm run lint      # tsc --noEmit --noUnusedLocals --noUnusedParameters
 npm run build     # esbuild 双产物 dist/index.js + dist/client.js
 npx tsc --noEmit  # 类型检查（lint 的超集验证）
@@ -86,7 +86,7 @@ dsh plugin --profile desktop add dsh-recency-guard
 dsh plugin --profile desktop update dsh-recency-guard
 
 # 锁定版本（推荐，避免 latest 落后/超前于文档）：
-dsh plugin --profile desktop add dsh-recency-guard@0.20.0
+dsh plugin --profile desktop add dsh-recency-guard@latest   # 或显式 @<已发布版本>
 ```
 
 ### 路径 B：本地直装（开发验证形态）

@@ -126,8 +126,8 @@ export interface RecoveryRun {
   unresolved: ConflictFinding[]
   /** 计划步骤（白盒：关谁、为什么、联动关了谁）。 */
   steps: QuarantineStep[]
-  /** 终止原因。 */
-  terminatedBy: QuarantinePlan['terminatedBy'] | 'executed'
+  /** 终止原因（`disabled` = 守护总开关关闭，只记录不关闭）。 */
+  terminatedBy: QuarantinePlan['terminatedBy'] | 'executed' | 'disabled'
   /** 人读说明（工具输出直接显示）。 */
   note: string
 }

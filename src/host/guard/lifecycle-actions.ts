@@ -94,6 +94,10 @@ export class LifecycleActions extends GuardViews {
         detail: `第 ${seq} 次崩溃（退出码 ${exitCode}）`,
         exitCode,
         suspects: targets.map((t) => t.bundle),
+        // v0.20.1：崩溃归因锚点。退出处理器当场写的这条记录必须带 pid，
+        // 否则观测层只能按「事件前最近一次启动」猜，启动时补写的第二条
+        // 记录会把下一次启动误标成崩溃。
+        ...(state.bootMarker === null ? {} : { pid: state.bootMarker.pid }),
       })
       // 级联刹车（v0.18 T16-12）：升级步数用满 ⇒ 决策只保留头号嫌疑，
       // 其余交由**下一轮启动**的 boot 编排回滚（崩溃路径只能同步落盘，
@@ -129,29 +133,46 @@ export class LifecycleActions extends GuardViews {
       writePointer(this.profileDir, this.projectKey, this.store.partitionPath)
       // v0.18 T16-12：刹车轮把被自动禁用的名单记入 state，回滚动作由
       // 下一轮 boot 编排消费（崩溃路径无法调插件管理器的异步接口）。
-      // 名单在决策文件里已经是「仅头号嫌疑」，此处 state 与决策保持一致。
+      // v0.20.1 修复：这里曾用 `...state` 覆盖写 —— 既把刚写入的
+      // `lastRecoveryVerdict` 盖回旧值，也在刹车轮用「仅 head」替换整个
+      // autoDisabled 名单，丢掉此前已自动关闭的插件（回滚后它们仍关着，
+      // state 却查不到）。现在重新读最新状态并合并，不覆盖无关字段。
+      const fresh = this.store.readStateSync()
+      const now = new Date().toISOString()
+      const entryOf = (t: { bundle: string; version?: string }) => ({
+        name: t.bundle,
+        version: t.version,
+        disabledAt: now,
+        reason: 'auto-recency' as const,
+        crashSeq: seq,
+      })
+      const headEntry =
+        headSuspect === null
+          ? undefined
+          : {
+              bundle: headSuspect,
+              version:
+                targets.find((t) => t.bundle === headSuspect)?.version ??
+                fresh.autoDisabled.find((d) => d.name === headSuspect)?.version,
+            }
+      // 头号嫌疑排第一（restore 以第一个为 prime）；保留历史名单，追加本轮
+      // 新目标（去重）。刹车轮只新增 head，其余交给回滚恢复。
+      const nextAuto =
+        headEntry === undefined
+          ? fresh.autoDisabled
+          : [
+              entryOf(headEntry),
+              ...fresh.autoDisabled.filter((d) => d.name !== headEntry.bundle),
+              ...targets.filter((t) => t.bundle !== headEntry.bundle).map(entryOf),
+            ]
       this.store.writeStateSync({
-        ...state,
+        ...fresh,
         crashSeq: seq,
         stabilized: false,
-        autoDisabled: verdict.rollback
-          ? headSuspect !== null
-            ? targets.filter((t) => t.bundle === headSuspect).map((t) => ({
-                name: t.bundle,
-                version: t.version,
-                disabledAt: new Date().toISOString(),
-                reason: 'auto-recency' as const,
-                crashSeq: seq,
-              }))
-            : []
-          : targets.map((t) => ({
-              name: t.bundle,
-              version: t.version,
-              disabledAt: new Date().toISOString(),
-              reason: 'auto-recency' as const,
-              crashSeq: seq,
-            })),
-        ...(verdict.rollback ? { rollbackArmed: true } : {}),
+        autoDisabled: nextAuto,
+        ...(verdict.rollback
+          ? { rollbackArmed: true, rollbackPrime: headEntry?.bundle }
+          : { rollbackArmed: undefined, rollbackPrime: undefined }),
       })
       // 崩溃路径是**同步**的：进入/退出由一条闭合区间表达（进程随时会死，
       // 留一条永远闭合不了的区间反而是假数据）。
@@ -213,9 +234,15 @@ export class LifecycleActions extends GuardViews {
 
   protected async executeRollback(): Promise<void> {
     const state = await this.store.readState()
-    // 头号嫌疑：上一轮决策 disable 名单的第一个（崩溃路径已收敛为单元素）。
+    // 头号嫌疑：刹车时显式记录的 prime 最可信；其次当前决策 disable 的第一个；
+    // 最后才是名单第一个（旧 state 没有 prime 时的兼容回退）。绝不取末尾：
+    // autoDisabled 按「head 在前、次级追加」写入，末尾是次级。
     const decision = this.store.readDecisionSync()
-    const head = decision?.disable?.[0] ?? state.autoDisabled[state.autoDisabled.length - 1]?.name ?? null
+    const head =
+      state.rollbackPrime ??
+      decision?.disable?.[0] ??
+      state.autoDisabled[0]?.name ??
+      null
     try {
       const result = await rollbackToPreCrash(this.recoveryDeps(), head)
       this.endStep('rollback', true, `回滚：重新启用 ${result.reenabled.length} 个，保留 ${result.keptDisabled.length} 个嫌疑`)
@@ -249,17 +276,23 @@ export class LifecycleActions extends GuardViews {
     )
     this.store.appendSync({ kind: 'note', detail: judged.detail })
     await this.store.updateState((s) => ({ ...s, lastRecoveryVerdict: judged.verdict }))
+    // `enabled=false` 的契约是「只记录、不关闭」：观测轮可以继续记证据，
+    // 但不能进入任何会自动禁用/回滚插件的动作。此前这里绕过了 gate，
+    // 导致关闭总开关后异常终止仍会关插件。
+    if (!this.config.enabled) return
     // 级联刹车（v0.18 T16-12）：升级步数用满 ⇒ 不再新增禁用，置回滚标记，
     // 由下一轮启动的 boot 编排执行回滚。与哨兵通道的 rollbackArmed 同一套
     // 标记语义 —— 两条通道各写一套「到顶怎么办」迟早漂移，必须共用。
     if (judged.rollback) {
       const state = await this.store.readState()
       if (state.autoDisabled.length === 0) return
-      const headEntry = state.autoDisabled.find((d) => d.name === head) ?? state.autoDisabled[state.autoDisabled.length - 1]
+      const headEntry = state.autoDisabled.find((d) => d.name === head) ?? state.autoDisabled[0]
       await this.store.updateState((s) => ({
         ...s,
-        autoDisabled: s.autoDisabled.filter((d) => d.name === headEntry?.name),
+        // v0.20.1：保留完整名单（不能只留 head —— 回滚需要看到被误伤的插件）。
+        autoDisabled: s.autoDisabled,
         rollbackArmed: true,
+        rollbackPrime: headEntry?.name,
       }))
       return
     }
@@ -269,6 +302,18 @@ export class LifecycleActions extends GuardViews {
   }
 
   async recover(crashSeq: number): Promise<RecoveryRun> {
+    // `enabled=false`：只记录崩溃证据，不关闭任何插件（契约见 config）。
+    // 这里也拦手动 `recover` action —— 总开关关闭时，用户仍可用 reenable/
+    // restore 显式操作，但守护不会主动扩大禁用面。
+    if (!this.config.enabled) {
+      return {
+        quarantine: [],
+        unresolved: [],
+        steps: [],
+        terminatedBy: 'disabled',
+        note: '守护已禁用（enabled=false）：只记录崩溃，不关闭插件。',
+      }
+    }
     // v0.18 T16-14：执行动作必须有操作记录。此前 recover 是**唯一**
     // 没有步骤留痕的核心执行动作（restore/rollback/boot/loader 都有），
     // 用户要求「插件的执行一定要有操作记录（可视化）」——漏一条，
@@ -586,9 +631,16 @@ export class LifecycleActions extends GuardViews {
       actor,
       force,
     })
-    // 重载请求本身也是一次可复核的执行动作：无论 scheduled/refused 都落一条
-    // 生命周期步骤（v0.18 教训：recover() 漏留痕 = 面板少一次执行事实）。
-    this.recordStep('reload-self', result.action === 'scheduled', `${result.action}：${result.reason}`)
+    // 重载请求本身也是一次可复核的执行动作：无论 scheduled/refused/unavailable
+    // 都落一条生命周期步骤（v0.18 教训：recover() 漏留痕 = 面板少一次执行事实）。
+    // refused/unavailable 是判据或环境导致的「没做」，不是失败：标 skipped 并保留摘要。
+    this.recordStep(
+      'reload-self',
+      result.action === 'scheduled',
+      `${result.action}：${result.reason}`,
+      0,
+      result.action !== 'scheduled',
+    )
     return result
   }
 }

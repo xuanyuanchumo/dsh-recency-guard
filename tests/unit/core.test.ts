@@ -9,7 +9,7 @@ import { Store, emptyState, type GuardState, type JournalEvent, type JournalReco
 import { cleanStaleLocks } from '../../src/host/data/lock-hygiene.ts'
 import { displayDigits, sampleConfidence } from '../../src/host/core/metric.ts'
 import { restoreDisabledExceptPrime, reenableOne, type RecoveryDeps } from '../../src/host/guard/recovery-actions.ts'
-import { pidAlive, clearSentinel, sentinelPath } from '../../src/host/guard/sentinel.ts'
+import { pidAlive, clearSentinel, readSentinel, sentinelPath, writeSentinel } from '../../src/host/guard/sentinel.ts'
 import { appendPatchText, findGuardableRows } from '../../src/host/guard/guarded-rows.ts'
 import {
   suspectBundles,
@@ -239,6 +239,9 @@ async function main() {
       const partition = join(root, 'partition')
       mkdirSync(partition)
       const sentinel = sentinelPath(partition)
+      writeSentinel(partition, 7)
+      const roundtrip = readSentinel(partition)
+      check('writeSentinel/readSentinel round-trips (atomic writer)', roundtrip?.exitCode === 7 && roundtrip?.pid === process.pid, roundtrip)
       writeFileSync(sentinel, JSON.stringify({ exitCode: 1, at: 't', pid: 1234 }), 'utf8')
       const consumed = `${sentinel}.consumed`
       mkdirSync(consumed)
@@ -250,6 +253,11 @@ async function main() {
         sentinelThrew = error
       }
       check('哨兵清理失败不冒泡（best effort）', sentinelThrew === undefined, sentinelThrew)
+      check('rename 失败时退回 unlink，哨兵不会留到下一轮重复计数', !existsSync(sentinel))
+      writeFileSync(sentinel, '{}', 'utf8')
+      check('malformed sentinel is treated as no crash record', readSentinel(partition) === null)
+      writeFileSync(sentinel, 'null', 'utf8')
+      check('null sentinel is treated as no crash record', readSentinel(partition) === null)
 
       // 备份写失败不得阻断守护行安装：把备份目录先占成一个文件。
       const patchDir = join(root, 'patch-dir')
@@ -292,6 +300,38 @@ async function main() {
         guardableThrew === undefined && Array.isArray(rows) && rows.length === 0,
         { threw: guardableThrew, rows },
       )
+    } finally {
+      await rm(root, { recursive: true, force: true })
+    }
+  }
+
+  // 依赖名/patch 声明越界：不得把 node_modules 之外的文件当成插件行来源。
+  console.log('\n== 守护行寻址：越界依赖名与 patch 声明被拒绝 ==')
+  {
+    const root = await mkdtemp(join(tmpdir(), 'rg-guardable-escape-'))
+    try {
+      const profile = join(root, 'profile')
+      const modules = join(profile, 'node_modules')
+      mkdirSync(modules, { recursive: true })
+      writeFileSync(
+        join(profile, 'package.json'),
+        JSON.stringify({ dependencies: { '../escape': '1.0.0', 'dsh-escape-patch': '1.0.0' } }),
+        'utf8',
+      )
+      // 1) 依赖名越界。
+      mkdirSync(join(profile, 'escape'), { recursive: true })
+      writeFileSync(join(profile, 'escape', 'package.json'), JSON.stringify({ name: 'escape' }), 'utf8')
+      // 2) 合法依赖名，但 patch 声明指向包目录之外。
+      const bundleDir = join(modules, 'dsh-escape-patch')
+      mkdirSync(bundleDir, { recursive: true })
+      writeFileSync(
+        join(bundleDir, 'package.json'),
+        JSON.stringify({ name: 'dsh-escape-patch', dsh: { bundle: { patch: '../../outside.yml' } } }),
+        'utf8',
+      )
+      writeFileSync(join(profile, 'outside.yml'), "- id: outside\n", 'utf8')
+      const rows = findGuardableRows(profile)
+      check('no row is read from outside node_modules', rows.length === 0, rows)
     } finally {
       await rm(root, { recursive: true, force: true })
     }
@@ -915,13 +955,16 @@ async function main() {
   console.log('\n== restore 事件显式列出 bundles（TD-1）==')
   {
     const appended: JournalEvent[] = []
+    const stages: string[] = []
     let state: GuardState = {
       ...emptyState(),
-      // 顺序即语义：最后一项是首要嫌疑（保持关闭），前面两项才尝试恢复。
+      // 顺序即语义：**第一个**是首要嫌疑（保持关闭），后面才尝试恢复。
+      // v0.20.1 修复：崩溃路径按「先关 head、再追加次级」写入，head 在前；
+      // 旧测试夹具写成「最后一项是 head」，反而固化了 restore 取末尾的缺陷。
       autoDisabled: [
+        { name: 'dsh-prime', disabledAt: 't3', reason: 'auto-recency', crashSeq: 1 },
         { name: 'dsh-a', disabledAt: 't1', reason: 'auto-recency', crashSeq: 1 },
         { name: 'dsh-b', disabledAt: 't2', reason: 'auto-recency', crashSeq: 1 },
-        { name: 'dsh-prime', disabledAt: 't3', reason: 'auto-recency', crashSeq: 1 },
       ],
     }
     const deps: RecoveryDeps = {
@@ -943,7 +986,7 @@ async function main() {
       },
       suspectRows: async () => [],
       publishDecision: async () => {},
-      transition: () => {},
+      transition: (stage: 'stabilizing' | 'recovered') => stages.push(stage),
       warn: () => {},
       toJson: (value: unknown) => value,
     }
@@ -960,6 +1003,23 @@ async function main() {
       JSON.stringify(restoreRow?.bundles) === JSON.stringify(result.reenabled),
       { bundles: restoreRow?.bundles, reenabled: result.reenabled },
     )
+
+    // 空名单不是「无事发生」：状态机也必须从 stabilizing 回到 recovered，
+    // 否则面板会永远停在恢复中。顺带清掉可能残留的回滚标记。
+    state = {
+      ...state,
+      autoDisabled: [],
+      rollbackArmed: true,
+      rollbackPrime: 'dsh-prime',
+    }
+    const empty = await restoreDisabledExceptPrime(deps)
+    check('空名单 restore 仍回到 recovered 阶段', stages.at(-1) === 'recovered', stages)
+    check(
+      '空名单 restore 清掉回滚标记并把 stabilized 置真',
+      state.rollbackArmed === undefined && state.rollbackPrime === undefined && state.stabilized === true,
+      state,
+    )
+    check('空名单 restore 如实返回没有自动关闭记录', empty.note.includes('没有自动关闭记录'), empty)
   }
 
   console.log(`\n${failures === 0 ? 'ALL PASS' : `${failures} FAILURE(S)`}\n`)

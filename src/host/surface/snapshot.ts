@@ -222,8 +222,9 @@ export interface PanelSnapshot {
   /**
    * recentEvents 的 **seq 地板**（v0.20.0，取经 dsh-context floor 契约）：
    * 被裁掉的事件数 —— 客户端由此知道「快照里第一条事件之前还有多少条」。
-   * 0 = 从头开始；>0 = 顶部被裁（不是「事件只有这么多」）。
+   * 0 = 从本次读窗口开头；>0 = 顶部被裁（不是「事件只有这么多」）。
    * 与「省略计数」互补：计数说「少了多少」，地板说「从哪开始」。
+   * 口径是**本次读到的 journal 窗口**（上限 1000 行），不是磁盘上的全部历史。
    */
   recentEventsFloor: number
   /**
@@ -570,10 +571,14 @@ export function buildPanelSnapshot(input: SnapshotInput, now = Date.now()): Pane
     revision: computeRevision(input.revisionFacts),
     recentEvents: input.recentEvents.slice(-24).map((e) => ({ ...e })),
     // v0.20.0：seq 地板（取经 dsh-context floor 契约）—— 客户端能如实表达
-    // 「数据从这里开始」。0 = 从 journal 头开始（nothing dropped）；
+    // 「数据从这里开始」。0 = 从本次读窗口开头（nothing dropped）；
     // N = 第 N 条之前的事件**确实存在但被裁掉**（不是「只有 N 条」）。
     // 与「省略计数」互补：计数说「少了多少」，地板说「从哪开始」。
-    recentEventsFloor: Math.max(0, input.recentEvents.length - input.recentEvents.slice(-24).length),
+    // 地板以**本次读到的 journal 窗口**为基准：`recentEvents` 只有 40 条，
+    // 若用它算「另有 N 条更早」会把 1000 条窗口谎报成 16 条（旧实现）。
+    // 注意窗口本身有上限（1000），更早的轮转段仍可能被裁 —— 文案用
+    // 「本次窗口内」而不是「journal 总共」。
+    recentEventsFloor: Math.max(0, input.journal.length - input.recentEvents.slice(-24).length),
     eventFlow: deriveEventFlow(input.recentEvents, input.transitions, EVENT_FLOW_LIMIT),
     markov: markovAnalysis(input.transitions),
     diagnostics: {

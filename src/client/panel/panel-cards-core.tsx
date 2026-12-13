@@ -284,7 +284,13 @@ export function LifecycleBody({ snapshot }: { snapshot: PanelSnapshotView }): Re
               <li key={`${row.startedAt}-${row.name}`} className={`rg-step-row rg-step-${row.statusText ?? 'running'}`}>
                 <span className="rg-step-name">{row.name}</span>
                 <span className={`rg-badge rg-badge-${row.statusText === 'failed' ? 'error' : row.statusText === 'ok' ? 'success' : 'warn'}`}>
-                  {row.statusText === 'ok' ? t('steps.ok') : row.statusText === 'failed' ? t('steps.failed') : t('steps.running')}
+                  {row.statusText === 'ok'
+                    ? t('steps.ok')
+                    : row.statusText === 'skipped'
+                      ? t('steps.skipped')
+                      : row.statusText === 'failed'
+                        ? t('steps.failed')
+                        : t('steps.running')}
                 </span>
                 {row.durationText !== null && <span className="rg-step-duration">{row.durationText}</span>}
                 <span className="rg-step-summary" title={row.summary}>{row.summary}</span>

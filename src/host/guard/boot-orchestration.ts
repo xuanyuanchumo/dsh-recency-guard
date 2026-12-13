@@ -1,6 +1,7 @@
 import type { Store } from '../data/store.ts'
 import type { GuardStage } from '../core/lifecycle.ts'
-import { readSentinel, clearSentinel } from './sentinel.ts'
+import { existsSync } from 'node:fs'
+import { readSentinel, clearSentinel, sentinelPath } from './sentinel.ts'
 import { assessAbnormalExit, holdReason } from './abnormal-boot.ts'
 import { abnormalExitEvents } from './boot-notes.ts'
 import { shouldRestoreAfterBoot } from './recovery-policy.ts'
@@ -96,10 +97,15 @@ export async function runBootOrchestration(deps: BootOrchestrationDeps): Promise
   }
 
   const state = await deps.store.readState()
-  const sentinel = readSentinel(deps.store.partitionPath)
-  if (sentinel) clearSentinel(deps.store.partitionPath)
+  // 文件存在就是崩溃现场，**即使形状坏了**：不能让一份半截写的 `crashed`
+  // 永久留在目录里、每轮启动都当「无哨兵」跳过。形状坏 ⇒ exitCode 未知，
+  // 但仍按崩溃轮对账；对账落盘后再消费（与有效哨兵同一时序）。
+  const sentinelFilePresent = existsSync(sentinelPath(deps.store.partitionPath))
+  const sentinel = sentinelFilePresent ? readSentinel(deps.store.partitionPath) : null
   // 哨兵在场 ⇒ 上一轮崩了：本次是恢复轮，它发布的决策不许被覆盖。
-  const crashedLastRun = sentinel !== null
+  // **先不要清哨兵**：下面的对账要写 state，若写失败/进程再崩，哨兵必须
+  // 留到下一轮重试；recordStartup 的 (at,pid,exitCode) 幂等会阻止重复计数。
+  const crashedLastRun = sentinelFilePresent
 
   // ---------- 崩溃状态对账（T14-08 真机缺陷修复） ----------
   // 崩溃处理器是同步写，锁不住它；启动期那个「干净启动清零」的 updateState
@@ -113,12 +119,14 @@ export async function runBootOrchestration(deps: BootOrchestrationDeps): Promise
     deps.store.appendSync({ kind: 'note', detail: reconciled.detail })
     deps.warn(`[recency-guard] ${reconciled.detail}`)
   }
+  // 对账已成功落盘才消费哨兵：更新失败时保留它，下一轮幂等重试。
+  if (sentinelFilePresent) clearSentinel(deps.store.partitionPath)
 
   // ---------- 第二条检测通道：哨兵缺席的异常终止（v0.12.1） ----------
   // 判定集中在 abnormal-boot.ts：四种结局 + 留痕文案 + 计数。这里只做分流。
   const abnormal = assessAbnormalExit(
     {
-      sentinelPresent: sentinel !== null,
+      sentinelPresent: sentinelFilePresent,
       staleMarker: state.bootMarker,
       currentPid: process.pid,
     },

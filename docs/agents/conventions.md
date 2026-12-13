@@ -135,7 +135,7 @@ formatter 自己再拼一份。v0.7 重构 display 时漏掉摊平，宿主层�
 
 ## 6. 版本同步纪律（四锚点）
 
-**四个锚点必须同值**（当前 `0.16.0`）：
+**四个锚点必须同值**（当前 `0.20.2`）：
 
 | 锚点 | 位置 | 谁读它 |
 | --- | --- | --- |
@@ -143,6 +143,10 @@ formatter 自己再拼一份。v0.7 重构 display 时漏掉摊平，宿主层�
 | 2 | [`README.md`](../../README.md) 顶部版本行 | 人（用户第一眼看到的版本） |
 | 3 | `docs/agents/` 内的当前版本引用（`api.md` / `design.md` / `architecture.md` 标题等） | 开发者 / 评审 |
 | 4 | [`dsh-plugin.json`](../../dsh-plugin.json) 的 `version` | 社区 manifest 生态 |
+
+> **派生锚点**：[`package-lock.json`](../../package-lock.json) 根部的 `version` 与
+> `packages[""].version` 必须跟随 `package.json`。本轮审计发现它曾停在 `0.16.0`——
+> `npm version` 正常会同步，但手工改版本时容易漏；发版核对命令已加入检查。
 
 ### 顺序（反了就会造出 npm 上不存在的版本）
 
@@ -158,11 +162,11 @@ formatter 自己再拼一份。v0.7 重构 display 时漏掉摊平，宿主层�
 ### 发版前核对（可复制）
 
 ```bash
-node -e "const a=require('./package.json'),b=require('./dsh-plugin.json'); console.log('pkg',a.version,'manifest',b.version,a.version===b.version?'OK':'MISMATCH')"
-grep -n "v0\.16\.0\|0\.16\.0" README.md dsh-plugin.json docs/agents/api.md docs/agents/design.md docs/agents/architecture.md
+node -e "const a=require('./package.json'),b=require('./dsh-plugin.json'),c=require('./package-lock.json'); console.log('pkg',a.version,'manifest',b.version,'lock',c.version,c.packages[''].version,a.version===b.version&&a.version===c.version&&a.version===c.packages[''].version?'OK':'MISMATCH')"
+grep -n "0\.20\.1" README.md dsh-plugin.json docs/agents/api.md docs/agents/design.md docs/agents/architecture.md
 ```
 
-判据：四处全部命中 `0.16.0`；历史版本号（如 `v0.11.1`）只允许出现在"历史 / 复盘"语境里。
+判据：四处全部命中 `0.20.2`；历史版本号（如 `v0.11.1`）只允许出现在"历史 / 复盘"语境里。
 
 能力清单新增 exposed 能力时，`capability-specs.ts`、`api.md`、`capabilities.md`、README 能力表
 四处同步更新（漏一处，用户视角就等于没有这个能力）。
@@ -295,7 +299,7 @@ React 合成事件冒泡、指针捕获异常、手势互斥，在纯函数测�
 - **不可观测死分支先转成可观测，再断言**：如 `roundBudget(P)=P+1` + `PlanOptions.roundBudget`
   注入小预算，让「预算耗尽」成为可断言分支；**不要给死分支补假测试**。
 
-当前基线：`npm test` **84/84**，`npx tsc --noEmit` 0，`npm run lint` 0。
+当前基线：`npm test` **101/101**，`npx tsc --noEmit` 0，`npm run lint` 0。
 
 ## 6.5 v0.17 新增纪律（研究闭环 / schema 版本 / 自适应轮询）
 

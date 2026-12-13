@@ -3,7 +3,7 @@
  *
  * ## 钉住的行为
  *
- * 1. **三态诚实表达**：已结束成功（ok+耗时）、已结束失败（failed+原因）、
+ * 1. **四态诚实表达**：已结束成功（ok+耗时+摘要）、已结束失败（failed+原因）、已结束跳过（skipped，refused/unavailable）、
  *    未结束（running、无耗时、无结果）——「还在跑」与「跑完了」是两回事，
  *    投影不许编造耗时或结果。
  * 2. **旧宿主兼容**：快照缺 steps（旧宿主/跨分区只读视图）⇒ 空数组，
@@ -29,16 +29,17 @@ function withSteps(steps: unknown): PanelSnapshotView {
 }
 
 function main(): void {
-  console.log('\n== 三态诚实表达 ==')
+  console.log('\n== 四态诚实表达 ==')
   {
     const rows = stepRows(
       withSteps([
         { name: 'recover', startedAt: '2026-01-01T00:00:00.000Z', endedAt: '2026-01-01T00:00:01.500Z', durationMs: 1500, ok: true, reason: '已关闭 1 个嫌疑插件' },
         { name: 'rollback', startedAt: '2026-01-01T00:00:02.000Z', endedAt: '2026-01-01T00:00:02.100Z', durationMs: 100, ok: false, reason: '管理器拒绝' },
+        { name: 'reload-self', startedAt: '2026-01-01T00:00:02.200Z', endedAt: '2026-01-01T00:00:02.200Z', durationMs: 0, ok: false, skipped: true, reason: 'refused：产物已是最新' },
         { name: 'boot', startedAt: '2026-01-01T00:00:03.000Z' },
       ]),
     )
-    check('投影保留全部 3 条（数据层不截断）', rows.length === 3, rows.length)
+    check('投影保留全部 4 条（数据层不截断）', rows.length === 4, rows.length)
 
     const ok = rows[0]
     check('成功步骤：status=ok、有耗时', ok.statusText === 'ok' && ok.durationText === '1500ms', ok)
@@ -48,7 +49,11 @@ function main(): void {
     check('失败步骤：status=failed、有耗时', failed.statusText === 'failed' && failed.durationText === '100ms', failed)
     check('失败步骤：摘要是失败原因', failed.summary === '管理器拒绝', failed.summary)
 
-    const running = rows[2]
+    const skipped = rows[2]
+    check('跳过步骤：status=skipped（refused 不是失败）', skipped.statusText === 'skipped', skipped)
+    check('跳过步骤：摘要保留判据原因', skipped.summary.startsWith('refused：'), skipped.summary)
+
+    const running = rows[3]
     check('执行中步骤：status=running、无耗时、无结束时刻', running.statusText === 'running' && running.durationText === null && running.endedAt === null, running)
     check('执行中步骤：摘要有缺省文案（不空白）', running.summary.length > 0, running.summary)
   }

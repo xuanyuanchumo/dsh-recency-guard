@@ -27,6 +27,8 @@ export interface AbnormalExitInput {
   staleMarker: { startedAt: string; pid: number } | null
   /** 当前进程 pid。 */
   currentPid: number
+  /** 当前进程启动时刻（epoch ms；缺省 = 无法区分 PID 复用，保留旧行为）。 */
+  currentStartedAt?: number
   /** 探测某个 pid 是否存活（默认 pidAlive；注入便于测试）。 */
   alive?: (pid: number) => boolean
 }
@@ -39,6 +41,15 @@ export interface AbnormalExitVerdict {
   nextSeq: number
   /** 上一轮存活时长（毫秒；无标记时 0）。 */
   ageMs: number
+  /**
+   * 上一轮（异常终止的那次）的 pid 与启动时刻。
+   *
+   * 崩溃记录需要把「归因锚点」写进 journal：观测层据此把检测记录匹配到
+   * 被崩的那次启动，而不是下一次启动。clean/concurrent/self-reload 时为 null
+   * （没有可归因的异常终止）。
+   */
+  previousPid: number | null
+  previousStartedAt: string | null
   /** 命中 abnormal 时的人读说明（其余情形为 null）。 */
   abnormalDetail: string | null
   /** 命中 concurrent 时的人读说明。 */
@@ -62,21 +73,33 @@ export function assessAbnormalExit(input: AbnormalExitInput, previousSeq = 0, no
     // pid 存活复核：残留标记不携带死因，「另一个实例还开着」不是崩溃。
     stalePidAlive: marker === null ? false : alive(marker.pid),
     currentPid: input.currentPid,
+    // `process.uptime()` 是当前进程存活秒数：用它反推启动时刻，才能把
+    // 「同一 pid 的上一个进程残留 marker」与「本进程热重载重入」分开。
+    currentStartedAt: input.currentStartedAt ?? Date.now() - process.uptime() * 1000,
   })
-  const ageMs = marker === null ? 0 : Math.max(0, now - Date.parse(marker.startedAt))
+  const startedMs = marker === null ? Number.NaN : Date.parse(marker.startedAt)
+  const ageMs = Number.isFinite(startedMs) ? Math.max(0, now - startedMs) : 0
   const nextSeq = exitClass === 'abnormal' ? Math.max(0, previousSeq) + 1 : 0
-  const ageText = marker === null ? '?' : `${marker.startedAt}（约 ${Math.round(ageMs / 1000)}s 前）`
+  const ageText =
+    marker === null
+      ? '?'
+      : Number.isFinite(startedMs)
+        ? `${marker.startedAt}（约 ${Math.round(ageMs / 1000)}s 前）`
+        : `${marker.startedAt}（启动时刻不可解析）`
+  const pidReused = exitClass === 'abnormal' && marker !== null && marker.pid === input.currentPid
   return {
     exitClass,
     nextSeq,
     ageMs,
+    previousPid: exitClass === 'abnormal' ? (marker?.pid ?? null) : null,
+    previousStartedAt: exitClass === 'abnormal' ? (marker?.startedAt ?? null) : null,
     // 记成 crash-detected 而不是新 kind：journal 的 kind 是跨层词汇表
     // （store / observations 的 FlowAction / 流动映射 / 面板着色四处），
     // 漏改任一处这条事实就在事件流里静默消失。退出码缺席写在 detail 里。
     abnormalDetail:
       exitClass === 'abnormal'
         ? `上次运行未留下退出码（哨兵缺席）—— 强杀/OOM/断电/原生崩溃之一；` +
-          `启动于 ${ageText}，pid ${marker?.pid ?? '?'} 已不存在，连续异常终止 ${nextSeq} 轮`
+          `启动于 ${ageText}，pid ${marker?.pid ?? '?'} ${pidReused ? '已被当前进程复用（上一轮进程已退出）' : '已不存在'}，连续异常终止 ${nextSeq} 轮`
         : null,
     concurrentDetail:
       exitClass === 'concurrent'

@@ -110,9 +110,14 @@ export function partitionsRoot(profileDir: string): string {
   return join(profileDir, '.recency-guard', 'projects')
 }
 
-/** 某个项目的分区目录。 */
+/** 分区键的合法形状：`projectKey()` 的 16 位小写十六进制。 */
+export function isPartitionKey(key: unknown): key is string {
+  return typeof key === 'string' && /^[0-9a-f]{16}$/.test(key)
+}
+
+/** 某个项目的分区目录。非法键（可能来自手改的索引）不参与路径拼接。 */
 export function partitionDir(profileDir: string, key: string): string {
-  return join(partitionsRoot(profileDir), key)
+  return join(partitionsRoot(profileDir), isPartitionKey(key) ? key : '__invalid__')
 }
 
 /** 构造一份新的分区索引。 */
@@ -176,7 +181,19 @@ export function readPartitionIndex(profileDir: string): PartitionIndex {
     const raw = readFileSync(join(profileDir, '.recency-guard', PARTITION_INDEX_FILENAME), 'utf8')
     const parsed = JSON.parse(raw) as PartitionIndex
     if (parsed?.schemaVersion !== 1 || !Array.isArray(parsed.partitions)) return emptyPartitionIndex()
-    return parsed
+    // 索引是磁盘输入：非法 key 会让 `partitionDir` 拼出越界路径。只保留
+    // 形状完整的条目；宁可少显示一个分区，也不按不可信 key 去读文件。
+    const partitions = parsed.partitions.filter(
+      (p): p is ProjectPartition =>
+        typeof p === 'object' &&
+        p !== null &&
+        isPartitionKey(p.key) &&
+        typeof p.workspace === 'string' &&
+        typeof p.label === 'string' &&
+        typeof p.firstSeenAt === 'string' &&
+        typeof p.lastSeenAt === 'string',
+    )
+    return { schemaVersion: 1, partitions }
   } catch {
     return emptyPartitionIndex()
   }
