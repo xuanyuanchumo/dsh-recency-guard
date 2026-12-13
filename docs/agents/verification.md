@@ -610,3 +610,19 @@ curl -s -o /dev/null -w "%{http_code}" http://127.0.0.1:55312/recency-guard/api/
 > 比对，`buildFreshness` 明确写「无法判定」而不是伪装成 `false`。c25 的
 > `dsh-recency-guard` 需手动加入 `dsh.profile.bundles`（`dsh plugin add` 因 pnpm
 > 对 `koffi` 脚本的 exit 1 未完成这一步）；这是装载器的已知行为，不是插件缺陷。
+
+#### 8.12 桌面 profile 源码安装与 lock 兼容门（2026-12-13，cycle-26）
+
+| 项 | 观测 | 结论 |
+| --- | --- | --- |
+| GitHub 源码安装 | desktop 依赖 `github:xuanyuanchumo/dsh-recency-guard`；安装目录有源码/资源但**无 `dist/`**，宿主 import `dist/index.js` 报 `ModuleNotFoundError` | ❌ 源码归档不含 gitignored 的构建产物 |
+| 修复安装 | 改为 `file:D:/Projects/TraeProjects/dsh-recency-guard`；`node_modules/dsh-recency-guard` 为 Junction，`dist/index.js` / `dist/client.js` 均存在；版本 `0.20.3` | ✅ |
+| lock 兼容门 | `package-lock.json` 根 `engines.dsh` 与 4 个 lockstep peer 仍停在旧三段上界 `<0.3.0-0`；`package.json` 已是开放式 `>=0.2.1-rc.5` / peers `>=0.2.2-rc.1` | ❌ 源码 / `file:` 安装会被旧 lock 门挡住 |
+| 修复 | lock 根声明与 `package.json` 同步；`install-resilience.test.ts` 新增 lock ↔ package 逐项同值门；`npm test` **102/102**、`lint` 0、`build` 成功 | ✅ |
+| 宿主兼容 | `dsh plugin --profile desktop list` 不再对 `dsh-recency-guard` 报 incompatible；仅剩 `dsh-ops` / `dsh-mcp-connector` 的既有版本门 | ✅ 当前 0.20.3 通过安装闸门 |
+| 市场更新 | 市场把 `latest` 0.20.0 当更新目标；0.20.0 声明 `<0.3.0-0`，宿主拒绝，市场回滚因依赖是 `file:` 无法按精确版本重建 | ❌ 预期失败；npm 0.20.3 未发布前不要点更新 |
+| 桌面路由 | 运行中的桌面宿主 `127.0.0.1:3081` 对 `/recency-guard/api/snapshot` 返回 **401**（不是 404），说明路由已注册、插件已激活 | ✅ 待认证后做面板验收 |
+
+> 本节只证明「安装形态 + 兼容门 + 路由注册」；桌面面板的认证后数据面尚未逐项
+> 复验。市场更新失败是 **npm `latest` 仍为 0.20.0** 与 `file:` 依赖不可回滚叠加，
+> 不是当前 0.20.3 的运行时缺陷。

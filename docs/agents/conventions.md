@@ -150,6 +150,11 @@ formatter 自己再拼一份。v0.7 重构 display 时漏掉摊平，宿主层�
 > **派生锚点**：[`package-lock.json`](../../package-lock.json) 根部的 `version` 与
 > `packages[""].version` 必须跟随 `package.json`。本轮审计发现它曾停在 `0.16.0`——
 > `npm version` 正常会同步，但手工改版本时容易漏；发版核对命令已加入检查。
+>
+> 同一份 lock 根部还有 **兼容声明**：`packages[""].engines.dsh` 与每个
+> lockstep peer 范围必须与 `package.json` 同值。只改 `package.json` 的开放式
+> 下限、留着 lock 里的旧 `<0.3.0-0` 上界，源码 / `file:` 安装会被自己的旧门
+> 挡住。`tests/contract/install-resilience.test.ts` 已把这条做成机器门。
 
 ### 顺序（反了就会造出 npm 上不存在的版本）
 
@@ -166,6 +171,7 @@ formatter 自己再拼一份。v0.7 重构 display 时漏掉摊平，宿主层�
 
 ```bash
 node -e "const a=require('./package.json'),b=require('./dsh-plugin.json'),c=require('./package-lock.json'); console.log('pkg',a.version,'manifest',b.version,'lock',c.version,c.packages[''].version,a.version===b.version&&a.version===c.version&&a.version===c.packages[''].version?'OK':'MISMATCH')"
+node -e "const p=require('./package.json'),l=require('./package-lock.json').packages[''];const bad=[];if(p.engines?.dsh!==l.engines?.dsh)bad.push('engines.dsh');for(const k of Object.keys(p.peerDependencies??{}))if(p.peerDependencies[k]!==l.peerDependencies?.[k])bad.push(k);console.log(bad.length?'LOCK_COMPAT_MISMATCH '+bad.join(','):'LOCK_COMPAT_OK')"
 grep -n "0\.20\.1" README.md dsh-plugin.json docs/agents/api.md docs/agents/design.md docs/agents/architecture.md
 ```
 

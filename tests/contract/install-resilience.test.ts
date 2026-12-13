@@ -42,6 +42,7 @@ function check(name: string, cond: boolean, detail?: unknown) {
 
 const projectRoot = join(fileURLToPath(import.meta.url), '..', '..', '..')
 const pkgPath = join(projectRoot, 'package.json')
+const lockPath = join(projectRoot, 'package-lock.json')
 const distPath = join(projectRoot, 'dist', 'index.js')
 
 /** 顶层静态 import 的包名（排除 node: 内置模块）。 */
@@ -58,11 +59,40 @@ function staticImportsOf(source: string): string[] {
 
 async function main() {
   const pkg = JSON.parse(readFileSync(pkgPath, 'utf8')) as {
+    engines?: Record<string, string>
     peerDependencies?: Record<string, string>
     peerDependenciesMeta?: Record<string, { optional?: boolean }>
     dependencies?: Record<string, string>
   }
+  const lock = JSON.parse(readFileSync(lockPath, 'utf8')) as {
+    packages?: Record<string, { engines?: Record<string, string>; peerDependencies?: Record<string, string> }>
+  }
   const source = readFileSync(distPath, 'utf8')
+
+  console.log('\n== 结构门：package-lock 根声明与 package.json 同步 ==')
+  {
+    // 这条门是 cycle-26 真机缺陷的回归：package.json 已放宽到
+    // `engines.dsh >=0.2.1-rc.5`，package-lock 根部却仍留着旧的
+    // `<0.3.0-0` 三段上界；源码 / file: 安装读 lock 时会被自己的旧门挡住。
+    const lockRoot = (lock.packages?.[''] ?? {}) as {
+      engines?: Record<string, string>
+      peerDependencies?: Record<string, string>
+    }
+    check('lock 根部存在（防止本条空转）', lock.packages?.[''] !== undefined)
+    check('lock engines.dsh 与 package.json 同值', lockRoot.engines?.dsh === pkg.engines?.dsh, {
+      package: pkg.engines?.dsh,
+      lock: lockRoot.engines?.dsh,
+    })
+    const peers = Object.keys(pkg.peerDependencies ?? {})
+    const mismatched = peers.filter(
+      (name) => lockRoot.peerDependencies?.[name] !== pkg.peerDependencies?.[name],
+    )
+    check('lock 的每个 peer 范围都与 package.json 同值', mismatched.length === 0, {
+      peers,
+      mismatched,
+      lockPeers: lockRoot.peerDependencies,
+    })
+  }
 
   console.log('\n== 结构门：optional peer 不得静态 import ==')
   {

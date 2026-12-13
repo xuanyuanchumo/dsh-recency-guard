@@ -50,6 +50,10 @@
   `require` 失败、第二次成功，诊断曾自相矛盾）。
 - **事件订阅 dispose 幂等**：`watchPluginChanges` 的 disposer 加 `disposed`
   幂等门；dispose 后的事件不再起定时器。
+- **源码安装兼容门同步**：`package-lock.json` 根部的 `engines.dsh` 与
+  lockstep peer 范围仍残留 `<0.3.0-0` 三段上界；`file:` / 源码安装读 lock 时
+  会被旧门挡住。已与 `package.json` 的开放式下限同步，并新增契约回归门
+  （lock 根声明必须与 `package.json` 同值）。
 
 ### Docs
 
