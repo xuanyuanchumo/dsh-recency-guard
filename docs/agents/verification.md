@@ -17,7 +17,7 @@
 npm run build          # esbuild 双产物：dist/index.js + dist/client.js
 npx tsc --noEmit       # 类型
 npm run lint           # 类型 + 未使用符号
-npm test               # 分层运行器：Core 49 / Host 11 / Client 30 / Contract 11 = 101（以输出为准）
+npm test               # 分层运行器：Core 50 / Host 11 / Client 30 / Contract 11 = 102（以输出为准）
 ```
 
 判据：**四条全零错误**。分批跑会掩盖相互影响，必须顺序跑完。
@@ -38,7 +38,7 @@ node .dsh/skills/ai-native-iteration-cycle/scripts/band-detector.mjs "<repo>" --
 | --- | --- | --- |
 | 类型 + 未使用符号 | `npm run lint` | 0 错误 |
 | 双产物构建 | `npm run build` | `dist/index.js` + `dist/client.js` 成功 |
-| 全量测试 | `npm test` | **101/101**（Core 49 / Host 11 / Client 30 / Contract 11） |
+| 全量测试 | `npm test` | **102/102**（Core 50 / Host 11 / Client 30 / Contract 11） |
 | 沙箱宿主 | `sb-rg-c23` · `dsh 0.3.0-rc.1` · node `v24.22.3` | 插件 `0.20.2`；`buildFreshness.stale=false` |
 | 能力闭环 | `GET /recency-guard/api/snapshot` + `/graph` | 25 项 / 暴露 14 / 缺口 0；节点 25 · 边 54 |
 | 数据面 | 5 条 GET | 5/5 = 200；`corrupt` 三项全 false；`journalMalformed=0` |
@@ -580,6 +580,33 @@ curl -s -o /dev/null -w "%{http_code}" http://127.0.0.1:55312/recency-guard/api/
 | 离线逃生 | sandbox + desktop 只读 `rescue status/history` exit 0；desktop 活 pid 显示「同 pid 进程仍在运行」 | ✅ |
 
 > 本轮沙箱验证通过**强杀进程 + 重启**制造崩溃窗口，journal 中出现连续的
-> `crash-detected` 与级联刹车记录，属测试现场，不是产品回归。桌面主力宿主
-> 仍是 v0.20.1 运行实例（未重启），其数据被 rescue 只读读取用于真实 journal 兼容性验证；
-> 新产物在桌面侧的下一次重启/热重载仍需按 §8.7.7 复验。
+> `crash-detected` 与级联刹车记录，属测试现场，不是产品回归。桌面 profile 当前
+> **未安装本插件**（2026-12-13 17:41 CST 移除；deps / bundles / node_modules 均无），
+> 其历史数据仅用于 rescue 离线只读兼容性验证；桌面面板/路由未验收，新产物需用户
+> 重新安装并重启桌面宿主后按 §8.7.7 复验。
+
+#### 8.11 v0.20.3 实测记录（2026-12-13，c23 link + c25 tarball + 桌面只读）
+
+| 项 | 观测 | 结论 |
+| --- | --- | --- |
+| 静态 | `npm run lint` 0；`npm run build` 成功（host 392.3kb / client 355.1kb）；`npm test` **102/102** | ✅ |
+| c23 版本 | `diagnostics.pluginVersion=0.20.3`；宿主 `0.3.0-rc.1`；node `v24.22.3`；`buildFreshness.stale=false` | ✅ |
+| c23 数据面 | `snapshot/graph/isolation/lifecycle/archives` 5 条 GET 全 200；`journalMalformed=0`；`snapshotMs=1` | ✅ |
+| c23 能力/图谱 | `capability=25/14`、`gaps=[]`；`nodes=25`、`edges=54` | ✅ |
+| c23 请求边界 | 坏 JSON POST `/action/archive` → **400** `{"ok":false,"reason":"请求体不是合法 JSON"}`；`/action/reload` → 200 `refused`（dist 未变） | ✅ |
+| 分区引用 | c23 / c25 均有 `.recency-guard/partitions/59ce36e13a01163b.json`（213B），`partitions.json` 镜像同键同内容 | ✅ |
+| c25 安装 | `npm pack` → `dsh plugin --profile sb-rg-c25 add <tgz>`：包 0.20.3 落盘（pnpm 仅因 `koffi@3.1.1` ignored build scripts 返回 exit 1）；profile `@deepseek-ai/schemastery` 为 **3.20.0** | ⚠️ 装机成功，命令退出码受第三方脚本影响 |
+| c25 修复前 | 宿主 stderr：`TypeError: Cannot read properties of undefined (reading 'validate')` at `resolveConfig`；插件未激活 | ❌ 已由 TD-27 修复 |
+| c25 修复后 | 无 `TypeError` / `did not activate`；插件四件套加载，5 条 GET 全 200（snapshot 21311B、graph 11686B、isolation 915B、lifecycle 977B、archives 15B） | ✅ |
+| c25 诊断 | `pluginVersion=0.20.3`、`hostVersion=0.3.0-rc.1`、`journalMalformed=0`、`snapshotMs=0`；`buildFreshness.stale=null`（发布形态只有 dist，无可比对源码） | ✅（stale 为 null 是诚实降级） |
+| c25 能力/图谱 | `capability=25/14`、`gaps=[]`、`graphConnectivity={components:1,largest:25,isolated:0}`；`nodes=25`、`edges=54` | ✅ |
+| c25 请求边界 | 坏 JSON POST `/action/archive` → 400；`/action/reload` → 200 `refused`（发布形态判据） | ✅ |
+| Config 契约门 | `install-resilience` ALL PASS：真实形态断言 `~standard.validate`；无 schemastery 临时 ESM 目录断言 `validate({})` 填满 8 个默认值、错误类型返回 `issues` | ✅ |
+| 可选 peer 解析 | c25 嵌入式 node `v24.22.3`：`import('@deepseek-ai/dsh-tools').defineTool` 为 function、`import('@deepseek-ai/schemastery').object` 为 function；插件内两者均为模块级 TLA 单次解析 | ✅ |
+| 离线逃生 | rescue `status` 对 c23 / c25 / desktop 均 exit 0；desktop 只读显示崩溃计数 0、干净退出、保持关闭 1 个 `dsh-free-search` | ✅ |
+| 桌面真机 | desktop `package.json` 无 `dsh-recency-guard`、bundles 无它、`node_modules` 不存在；journal 末条 `remove` @ `2026-12-13T09:41:43.488Z` | 未加载，仅离线只读验证 |
+
+> c25 的 `stale=null` 是发布形态的正常结果：tarball 只有 `dist/`，没有 `src/` 可
+> 比对，`buildFreshness` 明确写「无法判定」而不是伪装成 `false`。c25 的
+> `dsh-recency-guard` 需手动加入 `dsh.profile.bundles`（`dsh plugin add` 因 pnpm
+> 对 `koffi` 脚本的 exit 1 未完成这一步）；这是装载器的已知行为，不是插件缺陷。

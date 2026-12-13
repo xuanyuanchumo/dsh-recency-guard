@@ -449,7 +449,12 @@ export function riskFactors(input: RiskInput, now = Date.now()): RiskFactorContr
   const baseRecency = ageHours === Number.POSITIVE_INFINITY ? 0 : Math.pow(0.5, ageHours / RECENCY_HALF_LIFE_HOURS)
   const recency = baseRecency * changeDensityMultiplier(input.changeCount)
   const experimental = input.experimental ? 1 : 0
-  const frequency = input.observations > 0 ? input.suspectHits / input.observations : 0
+  // 频率项是**比率**，定义域必须夹在 [0,1]：journal 被轮转裁剪后可能只剩
+  // 多次 disable、没有对应的启动 note（分母至少 1），或同一轮里被重复记
+  // 多条 disable。原始计数可能 > 分母，若不夹会让 0.2 的权重被单项顶穿，
+  // 违反「历史频率是最弱信号」的模型假设。
+  const rawFrequency = input.observations > 0 ? input.suspectHits / input.observations : 0
+  const frequency = Number.isFinite(rawFrequency) ? Math.min(1, Math.max(0, rawFrequency)) : 0
   return {
     recency: RISK_WEIGHTS.recency * recency,
     experimental: RISK_WEIGHTS.experimental * experimental,

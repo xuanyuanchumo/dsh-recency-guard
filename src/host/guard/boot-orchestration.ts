@@ -6,7 +6,7 @@ import { assessAbnormalExit, holdReason } from './abnormal-boot.ts'
 import { abnormalExitEvents } from './boot-notes.ts'
 import { shouldRestoreAfterBoot } from './recovery-policy.ts'
 import { reconcileCrashedState } from './state-reconcile.ts'
-import { readPartitionIndex, registerPartition, writePartitionIndexLocked, type PartitionIndex } from '../core/isolation.ts'
+import { readPartitionIndex, registerPartition, writePartitionIndex, writePartitionIndexLocked, type PartitionIndex } from '../core/isolation.ts'
 import { describeError } from '../risk/recency.ts'
 
 /**
@@ -74,24 +74,30 @@ export interface BootOrchestrationDeps {
  */
 export async function runBootOrchestration(deps: BootOrchestrationDeps): Promise<void> {
   await deps.store.init()
-  // 分区索引的加锁幂等提交（T14-05，收口 TD-4）。
+  // 分区索引的加锁幂等提交（T14-05 / v0.20.3 TD-6）。
   //
-  // `apply()` 是同步的，那里只能做「原子写 + 写前并集」——它把丢条目的窗口
-  // 从整个 RMW 周期压到「读最新 → rename」之间，但没有消除。启动到这里
-  // 已经有 await，于是用跨进程文件锁再提交一次：合并幂等（同 key 覆盖、
-  // 新 key 追加），所以重复提交不放大事实；而所有并发实例只要都经过这里，
-  // 就不会再出现实测见过的「4 个子进程 → 索引里只剩 2 个」。
+  // `apply()` 已先写**本分区引用**（无共享读改写）；这里再用跨进程锁把
+  // 共享镜像同步成全集，并把历史镜像条目迁移为引用文件。合并幂等，重复
+  // 提交不放大事实。锁失败时退回同步镜像写：引用文件仍然有效，镜像只是
+  // 给旧读者看的派生视图，失败只降级、不能让宿主启动失败。
+  let currentIndex: PartitionIndex | null = null
   try {
-    const { index: currentIndex } = registerPartition(readPartitionIndex(deps.profileDir), deps.workspace)
+    const registration = registerPartition(readPartitionIndex(deps.profileDir), deps.workspace)
+    currentIndex = registration.index
     const commit = deps.commitPartitionIndex ?? writePartitionIndexLocked
     await commit(deps.profileDir, currentIndex)
   } catch (err) {
-    deps.warn(`[recency-guard] 分区索引加锁提交失败（保留同步写的结果）：${describeError(err)}`)
+    if (currentIndex !== null) {
+      // best-effort：同步镜像 + 引用（writePartitionIndex 内部两者都做）。
+      // 只在锁路径失败时走这里，生产常态路径不经过共享读改写。
+      writePartitionIndex(deps.profileDir, currentIndex)
+    }
+    deps.warn(`[recency-guard] 分区索引加锁提交失败（已保留分区引用，镜像降级为同步写）：${describeError(err)}`)
     // 降级必须留**可复核**证据：只进 logger 的失败在重启后不可查，
     // 而「分区索引丢了」会让人在排障时怀疑隔离机制而不是这条写失败。
     deps.store.appendSync({
       kind: 'note',
-      detail: `[recency-guard] 分区索引加锁提交失败（保留同步写的结果）：${describeError(err)}`,
+      detail: `[recency-guard] 分区索引加锁提交失败（已保留分区引用，镜像降级为同步写）：${describeError(err)}`,
       degraded: true,
     })
   }

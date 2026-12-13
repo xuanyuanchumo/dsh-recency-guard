@@ -1,7 +1,7 @@
 # dsh-recency-guard 开发规范（docs/agents）
 
 > 本目录是本插件的开发者文档基座：新会话 / 新 Agent 接手时**先读这里**。
-> 版本基线 **0.20.2**（2026-12-13，北京时间）。事实基座纪律：本文引用的路径与命令全部在仓库内真实存在。
+> 版本基线 **0.20.3**（2026-12-13，北京时间）。事实基座纪律：本文引用的路径与命令全部在仓库内真实存在。
 
 ## 1. 项目一句话
 
@@ -45,7 +45,7 @@ npm install
 npm run build           # esbuild 双产物：dist/index.js（宿主）+ dist/client.js（客户端）
 npx tsc --noEmit        # 类型检查
 npm run lint            # tsc --noEmit --noUnusedLocals --noUnusedParameters
-npm test                # 分层统一运行器：Core 49 / Host 11 / Client 30 / Contract 11 = 101（以输出为准）
+npm test                # 分层统一运行器：Core 50 / Host 11 / Client 30 / Contract 11 = 102（以输出为准）
 npm run extract-runtime # 解出宿主运行时（Host 测试前置）
 ```
 

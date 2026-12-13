@@ -163,14 +163,14 @@ async function main(): Promise<void> {
       check('boot orchestration resolves despite index commit failure', threw === null, String(threw))
       check(
         'warn names the index commit failure with the implementation wording',
-        recorder.warnings.some((w) => w === '[recency-guard] 分区索引加锁提交失败（保留同步写的结果）：索引写模拟失败'),
+        recorder.warnings.some((w) => w === '[recency-guard] 分区索引加锁提交失败（已保留分区引用，镜像降级为同步写）：索引写模拟失败'),
         recorder.warnings,
       )
       const degraded = store.readJournalSync(100).filter((e) => e.degraded === true)
       check('index failure also leaves a degraded note', degraded.length === 1, degraded)
       check(
         'degraded note for index failure carries the wording',
-        degraded[0]?.detail === '[recency-guard] 分区索引加锁提交失败（保留同步写的结果）：索引写模拟失败',
+        degraded[0]?.detail === '[recency-guard] 分区索引加锁提交失败（已保留分区引用，镜像降级为同步写）：索引写模拟失败',
         degraded[0]?.detail,
       )
       const state = await store.readState()

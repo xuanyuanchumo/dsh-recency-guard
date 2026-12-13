@@ -6,7 +6,7 @@
 ## 1. 发布前置检查（每次更新必跑）
 
 ```bash
-npm test          # 四层分层测试（Core 49 / Host 11 / Client 30 / Contract 11 = 101；以输出为准）
+npm test          # 四层分层测试（Core 50 / Host 11 / Client 30 / Contract 11 = 102；以输出为准）
 npm run lint      # tsc --noEmit --noUnusedLocals --noUnusedParameters
 npm run build     # esbuild 双产物 dist/index.js + dist/client.js
 npx tsc --noEmit  # 类型检查（lint 的超集验证）

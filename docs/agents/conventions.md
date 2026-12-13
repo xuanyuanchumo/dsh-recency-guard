@@ -48,6 +48,9 @@ npm run build && npx tsc --noEmit && npm run lint && npm test
   `0.2.2-rc.1`（node-semver 规则）；宿主升级即被兼容闸门移出 profile。
   新范围：`>=0.2.1-rc.5 <0.2.2-0 || >=0.2.2-rc.1 <0.2.3-0 || >=0.2.3-rc.1 <0.3.0-0`；
   契约测试守卫 `>=0.2.2-rc.1` 分支存在。
+  **该条已被 v0.13 / v0.20.3 取代（历史记录保留）**：六个 `@deepseek-ai/dsh-*` peer 全为
+  `optional: true`，安装门禁只看 `engines.dsh`；当前 `engines.dsh = ">=0.2.1-rc.5"` **无上界**，
+  peer 本身也都是开放式下限。`<0.3.0-0` 这种排除预发布的分支不再用于宿主门禁。
 - **boot 绝不外抛**：`Guard.boot()` 失败只降级留痕。任何异常冒到 loader
   都会变成 `dsh: fatal load failure`（宿主退出码 1）——守护不能拖垮主流程。
 - **写锁卫生**：崩溃可能留下 0 字节 `*.lock`（创建与写 PID 之间被杀），
@@ -135,7 +138,7 @@ formatter 自己再拼一份。v0.7 重构 display 时漏掉摊平，宿主层�
 
 ## 6. 版本同步纪律（四锚点）
 
-**四个锚点必须同值**（当前 `0.20.2`）：
+**四个锚点必须同值**（当前 `0.20.3`）：
 
 | 锚点 | 位置 | 谁读它 |
 | --- | --- | --- |
@@ -166,7 +169,7 @@ node -e "const a=require('./package.json'),b=require('./dsh-plugin.json'),c=requ
 grep -n "0\.20\.1" README.md dsh-plugin.json docs/agents/api.md docs/agents/design.md docs/agents/architecture.md
 ```
 
-判据：四处全部命中 `0.20.2`；历史版本号（如 `v0.11.1`）只允许出现在"历史 / 复盘"语境里。
+判据：四处全部命中 `0.20.3`；历史版本号（如 `v0.11.1`）只允许出现在"历史 / 复盘"语境里。
 
 能力清单新增 exposed 能力时，`capability-specs.ts`、`api.md`、`capabilities.md`、README 能力表
 四处同步更新（漏一处，用户视角就等于没有这个能力）。
@@ -299,7 +302,7 @@ React 合成事件冒泡、指针捕获异常、手势互斥，在纯函数测�
 - **不可观测死分支先转成可观测，再断言**：如 `roundBudget(P)=P+1` + `PlanOptions.roundBudget`
   注入小预算，让「预算耗尽」成为可断言分支；**不要给死分支补假测试**。
 
-当前基线：`npm test` **101/101**，`npx tsc --noEmit` 0，`npm run lint` 0。
+当前基线：`npm test` **102/102**，`npx tsc --noEmit` 0，`npm run lint` 0。
 
 ## 6.5 v0.17 新增纪律（研究闭环 / schema 版本 / 自适应轮询）
 

@@ -1,8 +1,19 @@
-# 对外面 API（dsh-recency-guard v0.20.2）
+# 对外面 API（dsh-recency-guard v0.20.3）
 
 > 本文件里的路由 / 工具签名 / 配置项从 `src/host/surface/routes.ts`、
 > `src/host/surface/tool-registration.ts`、`src/host/capability/capability.ts`
 > 与 `src/index.ts` 实抄；契约变更必须在这里留一行。
+
+## 0.0n v0.20.3 契约变更一句话清单
+
+| 变更 | 影响 | 兼容性 |
+| --- | --- | --- |
+| **每分区引用（TD-6 结构收口）** | 磁盘新增 `.recency-guard/partitions/<key>.json`（16 位 hex 文件名，内容为 `ProjectPartition`）；`apply()` 只写本分区引用；`readPartitionIndex()` 读取 = `partitions.json` ∪ 引用（同键引用覆盖）。`partitions.json` 仍写，降级为派生镜像 | **纯磁盘追加**；旧代码忽略新目录，仍读镜像；新代码读旧镜像照常。引用文件名/内容键不一致即忽略 |
+| **rescue 分区合成与兜底** | `bin/rescue.mjs` 合并镜像 + 引用；默认分区按 `Date.parse(lastSeenAt)` 降序（不可解析排最后）；显式 `--project <key>` 在索引/引用缺失但 `projects/<key>/` 存在时仍放行 | **行为修复**：非 ISO 时间不再选错分区；早期崩溃只剩目录时救援通道可用；不存在的键仍 exit 1 |
+| **风险频率夹取** | `riskFactors().crashFrequency` 先算 `suspectHits/observations` 再夹到 `[0,1]`；`NaN`/负值归零 | **病理输入行为**：正常输入（命中 ≤ 启动数）逐位不变；仅计数大于分母时不再顶穿 0.2 权重 |
+| **社区 manifest 同步** | `dsh-plugin.json` 的 `x-routes` 补 `/recency-guard/api/action/reload`（10 条与源码一致）；`compat.hosts` 改单一 `">=0.2.1-rc.5"`；顶层 `x-host-compat` 声明 `open-ended` 策略；新增 `fs.write.backups` 权限申报外部备份根；`version` 0.20.2→0.20.3 | **无 HTTP/工具协议变化**；安装门禁仍只看 `engines.dsh`（无上界）。若社区工具不识别 `>=`，回退成本是一行 manifest |
+| **契约测试机器门** | `capability.test.ts` 新增社区 manifest ↔ `ROUTE_SURFACE` / `TOOL_SURFACE` / `PANEL_ID` / 权限 / compat 的逐条比对 | **纯测试**；从此清单漂移会在 `npm test` 变红 |
+| **Config 可选 peer 竞态（TD-27）** | `loadSchemastery()` 由同步 `createRequire()` 改为模块级 `await import()`（TLA）；fallback 增加不可枚举 `~standard.validate`（默认值 + 类型校验） | **修复全新 profile 不激活**：schemastery 3.20 的 `cosmokit` ESM 与宿主并行 `import()` 时，`require(esm)` 抛 `ERR_REQUIRE_ESM_RACE_CONDITION`；`Config` 曾退化为无 `~standard` 的纯对象，Cordis 0.3 `resolveConfig` 抛 TypeError。对外配置字段/默认值不变；TLA 要求宿主以原生 ESM 加载（DSH 0.2+ 满足） |
 
 ## 0.0m v0.20.2 契约变更一句话清单
 
@@ -108,7 +119,7 @@
 | **`assessConfidence` 新增可选 `hazardDirection`** | 按崩溃间隔 Weibull 形状调整 `confirmRounds`（±1 轮） | 兼容（缺失/不可靠/撞边界 ⇒ 不调整） |
 | **`status` 新增 `decisionEvidence` / `cooccurrence`** | 命令窗口携带三因子分解与共现验证结论 | 兼容（只增） |
 | **面板快照新增 `decisionSuspects`** | 「决策因子」卡片的数据源（含 `hasEvidence` 诚实边界） | 兼容（只增） |
-| **`Config` 改为惰性加载** | schemastery 缺失 ⇒ 纯对象 schema 降级（8 字段齐全）；dsh-tools 缺失 ⇒ 工具定义原样注册 + `degraded` 标记 | **修复安装即崩**（此前静态 import optional peer） |
+| **`Config` 改为惰性加载** | schemastery 缺失 ⇒ 标准 schema 降级（8 字段齐全 + `~standard.validate`，v0.20.3 补）；dsh-tools 缺失 ⇒ 工具定义原样注册 + `degraded` 标记 | **修复安装即崩**（此前静态 import optional peer） |
 | 新增 `src/host/guard/decision-evidence.ts` / `cooccurrence.ts` / `client/graph-analysis.ts` | 纯函数模块，各自带单测 | 新文件 |
 | 新增契约门 `install-resilience` / `decision-compat` | optional peer 不得静态 import；守护行不得读 `evidence` | 新门（含变异自证） |
 

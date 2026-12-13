@@ -553,9 +553,16 @@ async function main(): Promise<void> {
     console.log('\n== B4 profile 根目录不得出现全局状态产物 ==')
     const rootEntries = readdirSync(join(profileDir, '.recency-guard')).sort()
     check(
-      '根目录只有 projects/ 与分区索引、指针',
-      stable(rootEntries.filter((name) => !name.endsWith('.lock'))) === stable(['current.json', 'partitions.json', 'projects']),
+      '根目录只有 projects/、分区引用 partitions/、镜像与指针',
+      stable(rootEntries.filter((name) => !name.endsWith('.lock'))) === stable(['current.json', 'partitions', 'partitions.json', 'projects']),
       rootEntries,
+    )
+    // v0.20.3（TD-6）：引用目录只放合法分区键文件；文件名必须等于键。
+    const refFiles = readdirSync(join(profileDir, '.recency-guard', 'partitions'))
+    check(
+      '分区引用目录的文件名都是合法键',
+      refFiles.every((name) => /^[0-9a-f]{16}\.json$/.test(name)),
+      refFiles,
     )
     for (const forbidden of ['journal.jsonl', 'state.json', 'decision.json', 'snapshot.json', 'cooccurrence.json']) {
       check(`根目录不存在 ${forbidden}`, !rootEntries.includes(forbidden))

@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { existsSync, mkdirSync, readFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, readdirSync } from 'node:fs'
 import { mkdir, rename, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { withFileLock } from '@deepseek-ai/dsh-atomic-write'
@@ -21,7 +21,8 @@ import { writeFileAtomicSync } from './atomic-sync.ts'
  * --------
  * - **分区存储**：每个工作区一个独立的分区目录
  *   `<profile>/.recency-guard/projects/<projectKey>/`，journal / state /
- *   backups / decision 全部落在分区里。根目录只保留一个**分区索引**。
+ *   backups / decision 全部落在分区里。根目录保留分区索引：共享镜像
+ *   `partitions.json` + 每分区引用 `partitions/<key>.json`（v0.20.3）。
  * - **稳定键**：项目键由工作区**规范化绝对路径**的 SHA-256 前 16 位派生，
  *   路径大小写与分隔符归一化，避免同一工作区因写法不同产生两个分区。
  * - **决策按项目**：决策文件带分区键，恢复时只读取本项目的决策。
@@ -175,28 +176,115 @@ export function findPartition(index: PartitionIndex, key: string): ProjectPartit
 /** 分区索引的文件名（写在 profile 根目录，供全局索引使用）。 */
 export const PARTITION_INDEX_FILENAME = 'partitions.json'
 
-/** 读分区索引；文件不存在或损坏时返回空索引（不抛）。 */
-export function readPartitionIndex(profileDir: string): PartitionIndex {
+/**
+ * 每分区引用文件的目录名（v0.20.3，TD-6 结构性收口）。
+ *
+ * `partitions.json` 是**共享索引**：任何写者都要先读、再合并、再写回，
+ * 这条 read-modify-write 在崩溃/强杀窗口里可能丢掉「刚登记的工作区」。
+ * 每分区一个引用文件后，写自己的分区只碰自己的文件 —— 没有共享读改写，
+ * 崩溃窗口在结构上不存在。
+ *
+ * 兼容策略：`partitions.json` 继续作为**派生镜像**写出（老读者、外部工具
+ * 与旧版 rescue 仍能读）；本项目所有读者改为「镜像 ∪ 引用文件」合成。
+ */
+export const PARTITION_REFS_DIRNAME = 'partitions'
+
+/** 分区引用目录的绝对路径。 */
+function partitionRefsDir(profileDir: string): string {
+  return join(profileDir, '.recency-guard', PARTITION_REFS_DIRNAME)
+}
+
+/** 一条分区记录的形状（磁盘输入，逐字段校验）。 */
+function isPartitionRecord(value: unknown, expectedKey?: string): value is ProjectPartition {
+  if (typeof value !== 'object' || value === null) return false
+  const record = value as Partial<ProjectPartition>
+  return (
+    isPartitionKey(record.key) &&
+    (expectedKey === undefined || record.key === expectedKey) &&
+    typeof record.workspace === 'string' &&
+    typeof record.label === 'string' &&
+    typeof record.firstSeenAt === 'string' &&
+    typeof record.lastSeenAt === 'string'
+  )
+}
+
+/**
+ * 读一个分区的引用文件（不存在/坏形状 ⇒ 跳过，不抛）。
+ *
+ * 文件名即键：两者不一致说明文件被改名/伪造，忽略而不是按文件名去读
+ * 一个「自称别的键」的记录 —— 否则索引可以凭空指向任意分区目录。
+ */
+function readPartitionRefs(profileDir: string): ProjectPartition[] {
+  const dir = partitionRefsDir(profileDir)
+  let names: string[]
+  try {
+    names = readdirSync(dir)
+  } catch {
+    return []
+  }
+  const out: ProjectPartition[] = []
+  for (const name of names.sort()) {
+    if (!name.endsWith('.json')) continue
+    const key = name.slice(0, -'.json'.length)
+    if (!isPartitionKey(key)) continue
+    try {
+      const parsed: unknown = JSON.parse(readFileSync(join(dir, name), 'utf8'))
+      if (isPartitionRecord(parsed, key)) out.push(parsed)
+    } catch {
+      /* 坏引用不参与合成：宁可少显示一个分区，也不猜 */
+    }
+  }
+  return out
+}
+
+/**
+ * 原子写**单个分区**的引用文件。
+ *
+ * 这是 `apply()` 能安全做的最早登记：只写自己的键，不读别人的索引，
+ * 因此不需要跨进程锁，也不会被别的进程的旧快照覆盖。
+ *
+ * @returns 是否写成功（失败只降级；调用方不得把索引当守护正确性依赖）。
+ */
+export function writePartitionRef(profileDir: string, partition: ProjectPartition): boolean {
+  if (!isPartitionRecord(partition)) return false
+  try {
+    const dir = partitionRefsDir(profileDir)
+    mkdirSync(dir, { recursive: true })
+    writeFileAtomicSync(join(dir, `${partition.key}.json`), JSON.stringify(partition, null, 2))
+    return true
+  } catch {
+    return false
+  }
+}
+
+/** 读旧的共享索引（不存在/损坏/未知版本 ⇒ 空索引）。 */
+function readLegacyPartitionIndex(profileDir: string): PartitionIndex {
   try {
     const raw = readFileSync(join(profileDir, '.recency-guard', PARTITION_INDEX_FILENAME), 'utf8')
     const parsed = JSON.parse(raw) as PartitionIndex
     if (parsed?.schemaVersion !== 1 || !Array.isArray(parsed.partitions)) return emptyPartitionIndex()
     // 索引是磁盘输入：非法 key 会让 `partitionDir` 拼出越界路径。只保留
     // 形状完整的条目；宁可少显示一个分区，也不按不可信 key 去读文件。
-    const partitions = parsed.partitions.filter(
-      (p): p is ProjectPartition =>
-        typeof p === 'object' &&
-        p !== null &&
-        isPartitionKey(p.key) &&
-        typeof p.workspace === 'string' &&
-        typeof p.label === 'string' &&
-        typeof p.firstSeenAt === 'string' &&
-        typeof p.lastSeenAt === 'string',
-    )
+    const partitions = parsed.partitions.filter((p): p is ProjectPartition => isPartitionRecord(p))
     return { schemaVersion: 1, partitions }
   } catch {
     return emptyPartitionIndex()
   }
+}
+
+/**
+ * 读分区索引：旧镜像 ∪ 每分区引用（引用覆盖同键镜像）。
+ *
+ * 为什么要合成而不是只读镜像：镜像由 `writePartitionIndexLocked` 在锁内写，
+ * 但「apply 已写引用、锁内镜像尚未写」的窗口里镜像还没有这个分区；只读
+ * 镜像会让一个真实存在的分区在面板/跨分区视图里消失。引用文件是分区
+ * **自己的**事实，先于镜像存在，所以以它为准。
+ */
+export function readPartitionIndex(profileDir: string): PartitionIndex {
+  const legacy = readLegacyPartitionIndex(profileDir)
+  const refs = readPartitionRefs(profileDir)
+  if (refs.length === 0) return legacy
+  return mergePartitionIndexes(legacy, { schemaVersion: 1, partitions: refs })
 }
 
 /**
@@ -219,13 +307,19 @@ export function readPartitionIndex(profileDir: string): PartitionIndex {
  *    再提交。这把「丢失窗口」从「整个 read-modify-write 周期」压缩到
  *    「最后一次读取到 rename 之间」的极短区间。
  *
- * ## 残留缺陷（诚实登记，不假装已解决）
+ * ## 修法（v0.20.3，TD-6 结构性收口）
  *
- * 第 2 层只是**缩小**窗口，不是消除竞态：两个进程若在「读最新 → rename」之间
- * 同时进入，仍可能丢一个条目。真正根治需要跨进程文件锁（`withFileLock` 是
- * async，而本条调用链在同步的 `apply()` 里，改异步会波及启动路径的同步纪律）。
- * 已登记为 TD-4：把分区索引改成「每分区一个引用文件 + 读取时合成」的
- * 无共享结构，从结构上消灭 read-modify-write。
+ * 1. **每分区引用文件**：`partitions/<key>.json` 只写自己的键，没有共享
+ *    read-modify-write；`apply()` 只写这一份，强杀窗口不再丢别人的引用。
+ * 2. **读取时合成**：`readPartitionIndex()` = 旧镜像 ∪ 引用文件（同键引用
+ *    覆盖镜像），因此「引用已写、镜像未写」的分区仍然可见。
+ * 3. **原子提交 + 写前并集**：共享镜像仍需合并，但已降级为**派生视图**；
+ *    它丢一条也只影响不认识引用文件的旧读者，不影响本插件/本版 rescue。
+ * 4. **常态路径加锁**：`writePartitionIndexLocked()` 在锁内把镜像同步成全集，
+ *    并把历史镜像条目迁移成引用文件（幂等）。
+ *
+ * 因此生产路径不再依赖「同步版共享 RMW」：`apply()` 走 1，boot 走 4。
+ * 同步版 `writePartitionIndex` 保留给测试/夹具与旧调用方，不再是启动路径。
  */
 export function writePartitionIndex(profileDir: string, index: PartitionIndex): void {
   try {
@@ -237,7 +331,13 @@ export function writePartitionIndex(profileDir: string, index: PartitionIndex): 
     // 为什么以「落盘最新」为基：本进程的 index 可能是几百毫秒前读的旧快照，
     // 它缺的条目应由落盘版本补回；而本进程对已有 key 的更新（lastSeenAt/label）
     // 应当覆盖落盘版本。两者按 key 合并，语义上等价于「乐观合并」。
+    // v0.20.3：readPartitionIndex 已把每分区引用合成进来，因此这里读到的是
+    // 「镜像 ∪ 引用」的全集，不会再因为镜像旧而漏掉引用里的分区。
     const merged = mergePartitionIndexes(readPartitionIndex(profileDir), index)
+
+    // v0.20.3（TD-6）：先把每个分区写成**自己的**引用文件（无共享读改写），
+    // 再写共享镜像。引用写失败不影响镜像，反之亦然。
+    for (const partition of merged.partitions) writePartitionRef(profileDir, partition)
 
     // 第 1 层：原子提交。写失败只降级（索引丢失只损失分区可读性，不影响守护）。
     writeFileAtomicSync(path, JSON.stringify(merged, null, 2))
@@ -252,14 +352,13 @@ export function writePartitionIndex(profileDir: string, index: PartitionIndex): 
  * ## 为什么还要一份 async 实现
  *
  * `apply()` 是同步的（Cordis 对 apply 的返回不强制等待，改成 async 会
- * 波及启动时序），所以那条路径只能走上面的同步版：原子提交 + 写前并集，
- * 实测把丢失从 4/4 降到偶发，但**没有消除**「读最新 → rename」之间的窗口
- * （TD-4 诚实登记）。
+ * 波及启动时序），所以那条路径只写**自己的引用文件**（见
+ * `writePartitionRef()`）—— 无共享读改写，不需要锁。
  *
- * 常态路径（`boot()` 之后、任何 `await` 可用的地方）多一次**幂等**提交：
- * 用 `withFileLock` 把「读最新 → 合并 → 原子写」整段串行化。因为合并是
- * 幂等的（同 key 覆盖、新 key 追加），重复提交不会放大任何事实；
- * 而并发进程只要都经过这里，就不会再丢条目。
+ * 常态路径（`boot()` 之后、任何 `await` 可用的地方）用 `withFileLock` 把
+ * 「读最新 → 合并 → 原子写镜像」整段串行化，并把全集补写成引用文件。因为
+ * 合并幂等（同 key 覆盖、新 key 追加），重复提交不会放大任何事实；而并发
+ * 进程的引用文件各写各的，也不会再丢条目。
  *
  * 失败只降级（不抛）：索引是**可读性**资源，不是守护的正确性资源。
  */
@@ -268,10 +367,15 @@ export async function writePartitionIndexLocked(profileDir: string, index: Parti
     const dir = join(profileDir, '.recency-guard')
     await mkdir(dir, { recursive: true })
     const path = join(dir, PARTITION_INDEX_FILENAME)
+    // 引用文件先写、且不依赖锁：它们只碰自己的键，天然并发安全。
+    for (const partition of index.partitions) writePartitionRef(profileDir, partition)
     await withFileLock(
       path,
       async () => {
         const merged = mergePartitionIndexes(readPartitionIndex(profileDir), index)
+        // v0.20.3：锁内也补写全集引用 —— apply 可能只写了当前分区，
+        // 这里把历史镜像里的分区一次性迁移成引用文件（幂等）。
+        for (const partition of merged.partitions) writePartitionRef(profileDir, partition)
         // 这里不用 `writeFileAtomic`（@deepseek-ai/dsh-atomic-write）：
         // 它在锁内还要再取一次自己的写锁，两层锁在超时路径上会互相等待。
         // 手写临时文件 + rename 与 atomic-sync 同一形态，语义等价且不重入。

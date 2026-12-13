@@ -8,6 +8,55 @@
 `docs/agents/design.md` 的各版本章节里；自 0.20.0 起统一收拢到本文件，
 避免「三处版本叙述各说各话」。
 
+## [0.20.3] - 2026-12-13（仓库版；npm 尚未发布）
+
+本轮主题：**结构收口与清单机器门**（审计 cycle-25）。不新增能力，关闭 TD-6
+（分区索引共享读改写窗口），并给社区 manifest 加机器比对；真实 tarball 安装
+复验又发现并关闭 TD-27（Config 可选 peer 的 `require(esm)` 宿主竞态）。
+
+### Added
+
+- **每分区引用文件**：`.recency-guard/partitions/<key>.json`（16 位 hex 文件名 +
+  原子写）；`apply()` 只写本分区引用，`partitions.json` 降级为派生镜像；
+  `readPartitionIndex()` 读取镜像 ∪ 引用（同键引用覆盖），「引用已写、镜像未写」
+  的分区仍然可见。
+- **rescue 分区合成**：`bin/rescue.mjs` 同时读镜像与引用；显式 `--project <key>`
+  在索引/引用缺失但分区目录存在时仍放行。
+- **manifest 机器门**：`capability.test.ts` 逐条比对 `dsh-plugin.json` 的
+  `x-routes` / 工具名 / 面板 id / 权限 / `compat.hosts` 与真实注册面。
+- **`x-host-compat`**：社区 manifest 顶层声明 `open-ended` / floor / verified /
+  gate；`compat.hosts` 改单一 `">=0.2.1-rc.5"`。
+- **`fs.write.backups` 权限**：显式申报外部 `backupRoot` / `RECENCY_GUARD_BACKUP_ROOT`
+  的写权限（未配置时休眠）。
+- **`event-watch` 直接测试**：`tests/unit/event-watch.test.ts` 覆盖订阅缺席降级、
+  500ms 尾缘防抖、dispose 清定时器/幂等、detect 失败走 onError。
+
+### Fixed
+
+- **TD-6 关闭**：`apply()` 的同步首写不再触碰共享索引；强杀窗口结构性消失。
+- **风险频率越界**：`riskFactors().crashFrequency` 夹到 `[0,1]`，病理计数不再
+  顶穿 0.2 权重。
+- **rescue 选错分区**：默认分区按 `Date.parse(lastSeenAt)` 降序，非 ISO 时间
+  （如 `t`）不再因字典序排在 ISO 之后；不可解析时间排最后。
+- **manifest 漏路由**：`x-routes` 补 `/recency-guard/api/action/reload`，
+  与源码 10 条一致。
+- **TD-27 Config 兼容**：`createRequire()` 在全新 profile（schemastery 3.20 +
+  `cosmokit` ESM）里触发 `ERR_REQUIRE_ESM_RACE_CONDITION`，`Config` 退化为
+  无 `~standard.validate` 的纯对象，Cordis 0.3 `resolveConfig` 抛 TypeError，
+  插件不激活。改为模块级 `await import()`（TLA）并给 fallback 补标准 schema
+  校验器；新增「标准 schema 协议」与「无 schemastery 临时目录」两道契约门。
+- **`dsh-tools` 同样去 `require` 竞态**：`loadDefineTool()` 改动态 `import()`
+  并模块级缓存，`defineToolAvailable` 与真实注册读同一个事实（c25 实测第一次
+  `require` 失败、第二次成功，诊断曾自相矛盾）。
+- **事件订阅 dispose 幂等**：`watchPluginChanges` 的 disposer 加 `disposed`
+  幂等门；dispose 后的事件不再起定时器。
+
+### Docs
+
+- 新增 design §25（含 §25.6 Config 可选 peer 兼容）、api §0.0n、verification
+  §8.11；TD-6 改关闭，新增 TD-24~27；README / tech-debt / conventions /
+  market-submission / research 版本锚点同步 0.20.3。
+
 ## [0.20.2] - 2026-12-13（仓库版；npm 尚未发布）
 
 本轮主题：**现场保护、磁盘读取边界与启动窗口**（审计 cycle-24）。不新增能力，

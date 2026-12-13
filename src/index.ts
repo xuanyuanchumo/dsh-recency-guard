@@ -16,7 +16,7 @@ import { installExitSentinel } from './host/guard/sentinel.ts'
 // 声明式冲突证据（T14-03）：finding 是**决策输入**，隔离计划由 quarantine-plan 算。
 import { currentRegistrationSurface } from './host/capability/capability-specs.ts'
 // RQ3 预防性读数投影（T15-01）：只预警不行动，绝不进关闭决策。
-import { projectKey, readPartitionIndex, registerPartition, writePartitionIndex } from './host/core/isolation.ts'
+import { projectKey, readPartitionIndex, registerPartition, writePartitionRef } from './host/core/isolation.ts'
 import { wireRoutes } from './host/surface/routes-plugin.ts'
 import { registerGuardTool } from './host/surface/tool-registration.ts'
 // `intervalSurvival` 的调用已移入 decision-views.ts（hazardShapeFromJournal），
@@ -59,7 +59,7 @@ export interface Config {
 }
 
 /**
- * Schemastery 的**可选**加载（v0.13 安装不崩修复）。
+ * Schemastery 的**可选**加载（v0.13 安装不崩修复，v0.20.3 宿主兼容加固）。
  *
  * ## 为什么不能静态 import
  *
@@ -76,11 +76,24 @@ export interface Config {
  * 提到可解析位置 ⇒ **插件整个加载失败**（不是功能降级，是 require 就崩）。
  * 对守护插件来说这是致命的：它恰恰要在"宿主环境不完整"时还能加载。
  *
- * ## 修法：动态解析 + 纯对象降级
+ * ## 为什么也不能 `createRequire()`（v0.20.3 真机缺陷）
  *
- * - 能解析 ⇒ 用 schemastery（保留 desc/默认值/校验，宿主设置页可渲染表单）；
- * - 解析不到 ⇒ 用一个**纯对象 schema 占位**：`Config` 仍是可用对象，
- *   但宿主设置页拿不到字段描述（诚实降级，不是崩溃）。
+ * 0.20.3 tarball 装进全新 profile（schemastery 3.20.0）后，宿主内
+ * `require('@deepseek-ai/schemastery')` 抛 `ERR_REQUIRE_ESM_RACE_CONDITION`：
+ * schemastery 依赖的 `cosmokit` 正被宿主并行 `import()`，Node 24 的
+ * `require(esm)` 无法在「尚未完全加载」时完成 —— 于是 `Config` 退化为
+ * 纯对象，Cordis 0.3 `resolveConfig` 硬读 `Config["~standard"].validate`
+ * 时抛 `TypeError: Cannot read properties of undefined (reading 'validate')`。
+ *
+ * 修法：用**动态 `import()`**（原生 ESM，会等待整张依赖图，不存在 require/import
+ * 竞态）。Config 必须在模块求值期构造，因此用 top-level await；Cordis 以
+ * 原生 `import()` 加载插件，ESM 规范保证 TLA 完成前不会 evaluate 完成。
+ *
+ * ## 仍保留纯对象降级
+ *
+ * `import()` 也失败（可选 peer 完全缺失）⇒ 返回标准 schema 形态的降级对象：
+ * `{~standard: {validate}}` + 8 个字段。Cordis 读 `~standard.validate` 不崩，
+ * 设置页仍能枚举字段（`~standard` 用不可枚举属性，不污染字段表）。
  *
  * 这与 compat-guardian 的做法一致（它根本不依赖 schemastery，配置用普通对象）。
  */
@@ -91,17 +104,12 @@ type SchemasteryFactory = {
   string(): { default(value: string): { description(text: string): unknown } }
 }
 
-/** 尝试同步解析 schemastery；失败返回 null（绝不抛）。 */
-function loadSchemastery(): SchemasteryFactory | null {
+/** 尝试动态解析 schemastery；失败返回 null（绝不抛）。 */
+async function loadSchemastery(): Promise<SchemasteryFactory | null> {
   try {
-    const req = (globalThis as { process?: { getBuiltinModule?: (id: string) => unknown } }).process?.getBuiltinModule?.('module') as
-      | { createRequire?: (p: string) => (id: string) => unknown }
-      | undefined
-    const createRequire = req?.createRequire
-    if (typeof createRequire !== 'function') return null
-    // 以本模块自身位置为锚点解析（与打包产物同一查找起点）。
-    const localRequire = createRequire(import.meta.url)
-    const mod = localRequire('@deepseek-ai/schemastery') as { default?: SchemasteryFactory } | SchemasteryFactory
+    const mod = (await import('@deepseek-ai/schemastery')) as
+      | { default?: SchemasteryFactory }
+      | SchemasteryFactory
     const factory = (mod as { default?: SchemasteryFactory }).default ?? (mod as SchemasteryFactory)
     return typeof factory?.object === 'function' ? factory : null
   } catch {
@@ -109,9 +117,14 @@ function loadSchemastery(): SchemasteryFactory | null {
   }
 }
 
-/** 纯对象降级：Config 仍是可枚举的对象，只是没有 schemastery 的表单描述。 */
-function fallbackConfigSchema(): Record<string, { type: string; default: unknown; description: string }> {
-  return {
+/**
+ * 纯对象降级：字段表 + 标准 schema 校验器。
+ *
+ * Cordis 0.3 的 `resolveConfig` 无条件读取 `Config["~standard"].validate`，
+ * 因此降级对象**必须**携带该协议；字段本身仍可直接枚举（设置页降级渲染）。
+ */
+function fallbackConfigSchema(): Record<string, unknown> {
+  const fields: Record<string, { type: string; default: unknown; description: string }> = {
     enabled: { type: 'boolean', default: true, description: '崩溃后自动按“最近更新”关闭嫌疑插件。' },
     includeExperimental: { type: 'boolean', default: true, description: '把 experimental/beta 命名的组合包也算作嫌疑。' },
     maxAutoDisable: { type: 'number', default: 2, description: '单次恢复最多自动关闭的嫌疑插件数。' },
@@ -121,9 +134,38 @@ function fallbackConfigSchema(): Record<string, { type: string; default: unknown
     backupRetain: { type: 'number', default: 5, description: '每个插件保留的时间线备份份数。' },
     backupRoot: { type: 'string', default: '', description: '备份自定义目录（留空用 profile 内默认位置）。' },
   }
+  const schema: Record<string, unknown> = { ...fields }
+  Object.defineProperty(schema, '~standard', {
+    enumerable: false,
+    value: {
+      version: 1,
+      vendor: 'dsh-recency-guard',
+      validate(value: unknown) {
+        if (value === null || value === undefined) {
+          return { value: Object.fromEntries(Object.entries(fields).map(([key, field]) => [key, field.default])) }
+        }
+        if (typeof value !== 'object' || Array.isArray(value)) {
+          return { issues: [{ message: 'config must be an object', path: [] }] }
+        }
+        const out: Record<string, unknown> = { ...(value as Record<string, unknown>) }
+        const issues: Array<{ message: string; path: Array<string | number> }> = []
+        for (const [key, field] of Object.entries(fields)) {
+          const current = out[key]
+          if (current === undefined) {
+            out[key] = field.default
+            continue
+          }
+          const valid = field.type === 'number' ? typeof current === 'number' && Number.isFinite(current) : typeof current === field.type
+          if (!valid) issues.push({ message: `${key} must be a ${field.type}`, path: [key] })
+        }
+        return issues.length > 0 ? { issues } : { value: out }
+      },
+    },
+  })
+  return schema
 }
 
-const SchemaFactory = loadSchemastery()
+const SchemaFactory = await loadSchemastery()
 
 export const Config: unknown = SchemaFactory
   ? SchemaFactory.object({
@@ -290,12 +332,12 @@ export function apply(ctx: Context, config: Config) {
   // decision file directly through their `disabled` expression.
 
   // Register this workspace's partition so multiple projects using the same
-  // profile stay isolated: the partition index is the only shared structure,
-  // and it holds *references*, not state. Each partition's journal / state /
-  // decision live in their own directory.
-  const partitionIndex = readPartitionIndex(profile.dir)
-  const { partition, index: nextIndex } = registerPartition(partitionIndex, workspace)
-  writePartitionIndex(profile.dir, nextIndex)
+  // profile stay isolated: each partition has its own directory, and the
+  // profile-level index only holds references. v0.20.3（TD-6）：apply 只写
+  // **本分区的引用文件**（无共享读改写，强杀也不会丢别人的条目）；
+  // 共享镜像由 boot 的锁内提交补齐，读取端合成两者。
+  const { partition } = registerPartition(readPartitionIndex(profile.dir), workspace)
+  writePartitionRef(profile.dir, partition)
 
   // 启动记录必须在**任何 effect / await 之前**完成（v0.20.2 顺序收紧）：
   // 它要读上一轮的崩溃哨兵，而 boot 编排的 `runBootOrchestration` 一旦获得

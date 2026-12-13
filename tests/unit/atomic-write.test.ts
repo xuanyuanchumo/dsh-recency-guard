@@ -25,7 +25,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { writeFileAtomicSync } from '../../src/host/core/atomic-sync.ts'
 import { writeDecision, readDecision } from '../../src/host/guard/decision.ts'
-import { readPartitionIndex, writePartitionIndex, emptyPartitionIndex, registerPartition } from '../../src/host/core/isolation.ts'
+import { readPartitionIndex, writePartitionIndex, writePartitionRef, emptyPartitionIndex, registerPartition } from '../../src/host/core/isolation.ts'
 
 let failures = 0
 function check(name: string, cond: boolean, detail?: unknown) {
@@ -130,6 +130,37 @@ async function main() {
       const afterUpdate = readPartitionIndex(profile)
       check('同 key 更新不产生重复条目', afterUpdate.partitions.length === 2, afterUpdate.partitions.length)
       check('同 key 更新保留了两个不同工作区', new Set(afterUpdate.partitions.map((p) => p.key)).size === 2)
+    }
+
+    // ── 3b. v0.20.3：每分区引用文件（TD-6 结构性收口）──
+    console.log('\n== 每分区引用：apply 写自己的键，读取时合成 ==')
+    {
+      const profile = join(root, 'profile-refs')
+      const a = registerPartition(emptyPartitionIndex(), 'D:/Project/RefA').partition
+      const b = registerPartition(emptyPartitionIndex(), 'D:/Project/RefB').partition
+      check('引用 A 写入成功', writePartitionRef(profile, a))
+      const onlyA = readPartitionIndex(profile)
+      check('镜像不存在时，引用 A 仍可读（不丢早期分区）', onlyA.partitions.length === 1 && onlyA.partitions[0]?.key === a.key, onlyA)
+      check('引用 B 写入成功', writePartitionRef(profile, b))
+      const both = readPartitionIndex(profile)
+      check('两个引用都能读到', both.partitions.length === 2, both.partitions.map((p) => p.label))
+
+      // 同键引用覆盖旧镜像：镜像里先写 A，再把引用 A 的 label 换掉。
+      writePartitionIndex(profile, { schemaVersion: 1, partitions: [{ ...a, label: 'mirror-A' }] })
+      writePartitionRef(profile, { ...a, label: 'ref-A' })
+      const overlaid = readPartitionIndex(profile)
+      check('同键引用覆盖镜像', overlaid.partitions.find((p) => p.key === a.key)?.label === 'ref-A', overlaid.partitions)
+
+      // 文件名与内容键不一致 ⇒ 忽略（否则伪造文件名可指向别的分区）。
+      writeFileSync(join(profile, '.recency-guard', 'partitions', `${b.key}.json`), JSON.stringify({ ...b, key: 'ffffffffffffffff' }), 'utf8')
+      const mismatched = readPartitionIndex(profile)
+      check('键不符的引用被忽略（不按文件名冒充）', !mismatched.partitions.some((p) => p.key === 'ffffffffffffffff'), mismatched.partitions)
+      check('坏引用不影响其余分区', mismatched.partitions.some((p) => p.key === a.key), mismatched.partitions)
+
+      // 坏 JSON / 非法键文件名都不参与合成。
+      writeFileSync(join(profile, '.recency-guard', 'partitions', 'not-a-key.json'), '{', 'utf8')
+      const afterBad = readPartitionIndex(profile)
+      check('非法键名/坏 JSON 被跳过', afterBad.partitions.some((p) => p.key === a.key), afterBad.partitions)
     }
 
     // ── 4. 索引损坏时仍能读（原子写顺带消除 0 字节读）──

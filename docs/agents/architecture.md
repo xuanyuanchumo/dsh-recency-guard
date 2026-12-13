@@ -1,4 +1,4 @@
-# 架构与功能域划分（v0.20.2）
+# 架构与功能域划分（v0.20.3）
 
 > 本文回答一件事：**`src/` 为什么这样分**。
 > 它不是目录说明书，而是「每条边界在防哪种缺陷」的论证。
@@ -78,8 +78,17 @@ adapter 收口层有真实消费方。这与 client/host 边界测试是同一�
 | [`../../dsh-plugin.json`](../../dsh-plugin.json) | 社区 manifest 生态（draft v0.15） | `facets.host.entry` / `requires.contracts` / `permissions` / `contributes`（工具、面板席位、路由） |
 
 两者**不是**替换关系：`package.json` 是安装契约，`dsh-plugin.json` 是可审计的能力与权限声明。
-版本必须同源（`0.20.2`），且 `dsh-plugin.json` 里每个字段都要能在代码里 grep 到依据——
-写不出依据的字段宁可删掉，也不编。
+版本必须同源（`0.20.3`），且 `dsh-plugin.json` 里每个字段都要能在代码里 grep 到依据——
+写不出依据的字段宁可删掉，也不编。v0.20.3 起 `dsh-plugin.json` 的 `x-routes` / 工具名 /
+面板 id 由 `tests/contract/capability.test.ts` 与真实注册面逐条比对，清单漂移会直接红。
+
+### 分区索引（v0.20.3）
+
+`.recency-guard/` 下有两个并行结构：`projects/<key>/` 是各工作区的**状态分区**；
+`partitions/<key>.json` 是**分区引用**（只写自己的键），`partitions.json` 是全集
+**派生镜像**。读取端合成两者；写入端 `apply()` 只写引用、boot 在锁内补镜像。
+因此强杀不会让「刚登记的工作区」从索引里消失，旧读者仍能读镜像。
+详见 [design.md §25.2](design.md#252-分区索引每分区引用--读取合成td-6-关闭)。
 
 ## 3. 每条边界在防什么（不是装饰）
 
@@ -123,6 +132,12 @@ host 侧文件只做 re-export。`shared/` 的纪律写在文件头：只放类�
 Loader 从 `package.json` 的 `main` 取入口，`apply` 与 `name/inject/Config` 必须
 在入口模块的顶层导出。把它放进 `host/` 会让 bundle 入口变成 `dist/host/index.js`，
 偏离规范（也违反项目自己的「Loader 四件套之外不导出任何东西」）。
+
+`Config` 的两个可选 peer（`schemastery` / `dsh-tools`）在入口链路上用**模块级
+`await import()`** 解析（v0.20.3）：`require(esm)` 在 Node 24 宿主里会与并行
+`import()` 撞出 `ERR_REQUIRE_ESM_RACE_CONDITION`；动态 import 等待整张依赖图，
+不会出现该竞态。解析失败时 `Config` 仍返回带 `~standard.validate` 的标准
+schema 降级对象，工具定义带 `degraded:true` 原样注册 —— 加载不崩，能力诚实降级。
 
 ### 3.5 宿主 ↔ 客户端快照类型 —— 防「声明非空、运行时可空」
 

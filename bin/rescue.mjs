@@ -109,26 +109,75 @@ recency-guard rescue —— 宿主崩溃后的离线守护产物查询与逃生�
 `)
 }
 
-/** 读分区目录：显式指定优先，否则取 lastSeenAt 最新的分区。 */
-function pickPartition(guardDir, project) {
+/** 读分区引用文件（v0.20.3）：文件名即键，形状不全/键不符即跳过。 */
+function readPartitionRefs(guardDir, byKey) {
+  const refsDir = join(guardDir, 'partitions')
+  let names
+  try {
+    names = readdirSync(refsDir)
+  } catch {
+    return
+  }
+  for (const name of names.sort()) {
+    if (!name.endsWith('.json')) continue
+    const key = name.slice(0, -'.json'.length)
+    if (!safePartitionKey(key)) continue
+    const parsed = readJsonSafe(join(refsDir, name))
+    if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) continue
+    if (!safePartitionKey(parsed.key) || parsed.key !== key) continue
+    if (typeof parsed.workspace !== 'string' || typeof parsed.label !== 'string') continue
+    if (typeof parsed.lastSeenAt !== 'string') continue
+    byKey.set(key, parsed)
+  }
+}
+
+/**
+ * 读分区索引：旧镜像 `partitions.json` ∪ 每分区引用 `partitions/<key>.json`。
+ *
+ * 为什么 rescue 也要合成：apply 只在启动最初写自己的引用文件，共享镜像要等
+ * boot 的锁内提交；若宿主恰在这两步之间被杀，只读镜像的 rescue 会「找不到
+ * 分区」—— 而它存在的目的正是这种时刻。引用文件是分区自己的事实，优先。
+ */
+function readPartitions(guardDir) {
+  const byKey = new Map()
   const indexPath = join(guardDir, 'partitions.json')
-  let partitions = []
   try {
     const raw = JSON.parse(readFileSync(indexPath, 'utf8')).partitions ?? []
-    partitions = Array.isArray(raw) ? raw.filter((p) => p && safePartitionKey(p.key)) : []
+    for (const p of Array.isArray(raw) ? raw : []) {
+      if (p && safePartitionKey(p.key)) byKey.set(p.key, p)
+    }
   } catch {
-    /* 没有索引：单分区形态，直接找 projects 下的唯一目录 */
+    /* 没有/坏镜像：仍可从引用文件恢复 */
   }
+  readPartitionRefs(guardDir, byKey)
+  // lastSeenAt 是磁盘输入：旧的/手改的记录可能不是 ISO 时间。按可解析时刻
+  // 降序，不可解析的排最后 —— 字符串字典序会把 't' 排在 '2026-…' 之后，
+  // 从而把「最近活跃」选成一条没有时间证据的旧记录。
+  const seenAt = (p) => {
+    const t = Date.parse(String(p.lastSeenAt))
+    return Number.isFinite(t) ? t : Number.NEGATIVE_INFINITY
+  }
+  return [...byKey.values()].sort((a, b) => seenAt(b) - seenAt(a))
+}
+
+/** 读分区目录：显式指定优先，否则取 lastSeenAt 最新的分区。 */
+function pickPartition(guardDir, project) {
+  const partitions = readPartitions(guardDir)
+  const projectsDir = join(guardDir, 'projects')
   let key
   if (project) {
     const hit = partitions.find((p) => p.key === project || p.label === project)
-    if (hit === undefined) fail(`找不到分区 ${JSON.stringify(project)}（可用：${partitions.map((p) => p.label).join(', ') || '无索引'}）`)
-    key = hit.key
+    if (hit !== undefined) {
+      key = hit.key
+    } else {
+      // 显式给的是**分区键**且目录真实存在：即使索引/引用都缺失也接受。
+      // 早期崩溃可能只留下了分区目录，救援通道不能因此拒绝进入。
+      if (safePartitionKey(project) && existsSync(join(projectsDir, project))) key = project
+      else fail(`找不到分区 ${JSON.stringify(project)}（可用：${partitions.map((p) => p.label).join(', ') || '无索引'}）`)
+    }
   } else if (partitions.length > 0) {
-    const sorted = [...partitions].sort((a, b) => String(b.lastSeenAt).localeCompare(String(a.lastSeenAt)))
-    key = sorted[0].key
+    key = partitions[0].key
   } else {
-    const projectsDir = join(guardDir, 'projects')
     if (!existsSync(projectsDir)) fail(`没有分区索引也没有 projects 目录：${projectsDir}`)
     key = readdirSync(projectsDir).find((name) => safePartitionKey(name))
     if (key === undefined) fail(`projects 目录里没有合法分区：${projectsDir}`)

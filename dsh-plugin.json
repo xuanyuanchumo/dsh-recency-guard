@@ -3,7 +3,7 @@
   "manifestVersion": "0.15",
   "id": "dsh-recency-guard",
   "name": "dsh-recency-guard",
-  "version": "0.20.2",
+  "version": "0.20.3",
   "license": "MIT",
   "facets": {
     "host": {
@@ -30,6 +30,11 @@
       "name": "dsh-recency-guard.fs.write",
       "scope": "profile",
       "reason": "Append guarded rows to the profile cordis.patch.yml, persist guard state under <profile>/.recency-guard (journal/state/decision/backups/archive/rescue records), and, only on explicit --yes, let the offline rescue CLI remove or reinsert bundle entries in the profile package.json."
+    },
+    {
+      "name": "dsh-recency-guard.fs.write.backups",
+      "scope": "filesystem-write",
+      "reason": "Write versioned config backups to an explicitly configured backupRoot or RECENCY_GUARD_BACKUP_ROOT outside the profile. This path is dormant unless the user configures it."
     },
     {
       "name": "dsh-recency-guard.process.probe",
@@ -124,6 +129,11 @@
             "path": "/recency-guard/api/action/recover",
             "method": "POST",
             "name": "recency-guard.recover"
+          },
+          {
+            "path": "/recency-guard/api/action/reload",
+            "method": "POST",
+            "name": "recency-guard.reload"
           }
         ]
       }
@@ -131,10 +141,20 @@
   },
   "compat": {
     "hosts": [
-      "0.2.1-rc.5+",
-      "0.2.2-rc.1+",
-      "0.2.3-rc.1+"
+      ">=0.2.1-rc.5"
     ]
+  },
+  "x-host-compat": {
+    "policy": "open-ended",
+    "floor": "0.2.1-rc.5",
+    "verified": [
+      "0.2.1-rc.5",
+      "0.2.2-rc.1",
+      "0.2.3-rc.1",
+      "0.3.0-rc.1"
+    ],
+    "gate": "package.json engines.dsh is the install gate and has no upper bound. compat.hosts is informational for community tooling; every entry is a lower bound, never an allowlist snapshot.",
+    "runtime": "Unknown future hosts are assumed installable; optional host services (webServer / configEditor / hmr) degrade fail-soft at runtime instead of blocking the install."
   },
   "source": {
     "repository": "https://github.com/xuanyuanchumo/dsh-recency-guard"

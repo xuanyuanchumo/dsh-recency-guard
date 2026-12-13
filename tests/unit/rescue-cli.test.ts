@@ -305,6 +305,37 @@ function main() {
     }
   }
 
+  console.log('\n== 分区引用：apply 早期崩溃后 rescue 仍能找到分区（v0.20.3）==')
+  {
+    const profile = makeProfile(['a'], [])
+    try {
+      const guard = join(profile, '.recency-guard')
+      const refsDir = join(guard, 'partitions')
+      mkdirSync(refsDir, { recursive: true })
+      // 旧镜像只有 part-a；part-b 只存在于引用文件（模拟 apply 后、boot 锁内提交前被杀）。
+      writeFileSync(
+        join(refsDir, 'part-b.json'),
+        JSON.stringify({ key: 'part-b', workspace: 'D:/ws-b', label: 'ws-b', firstSeenAt: 't', lastSeenAt: '2026-12-13T10:00:00.000Z' }),
+        'utf8',
+      )
+      mkdirSync(join(guard, 'projects', 'part-b'), { recursive: true })
+      const byRef = run(['status', '--profile-dir', profile])
+      check('默认选择能看见只存在于引用文件的分区', byRef.code === 0 && byRef.out.includes('part-b'), byRef.out)
+
+      // 镜像与引用都没有、只剩分区目录：显式键仍应放行（救援通道不能拒绝进入）。
+      rmSync(join(guard, 'partitions.json'), { force: true })
+      rmSync(refsDir, { recursive: true, force: true })
+      writeFileSync(join(guard, 'projects', 'part-b', 'state.json'), JSON.stringify({ schemaVersion: 1, crashSeq: 0, stabilized: true, autoDisabled: [] }), 'utf8')
+      const orphan = run(['status', '--profile-dir', profile, '--project', 'part-b'])
+      check('只剩分区目录时，显式键仍可进入', orphan.code === 0 && orphan.out.includes('part-b'), orphan.out)
+
+      const missing = run(['status', '--profile-dir', profile, '--project', 'part-c'])
+      check('不存在的显式键仍然报错（不猜）', missing.code === 1, missing.out)
+    } finally {
+      rmSync(profile, { recursive: true, force: true })
+    }
+  }
+
   console.log('\n== 未知命令与缺参数 ==')
   {
     const profile = makeProfile(['a'], [])

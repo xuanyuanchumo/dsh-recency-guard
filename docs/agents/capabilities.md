@@ -1,4 +1,4 @@
-# 能力清单与双向比对口径（v0.20.2）
+# 能力清单与双向比对口径（v0.20.3）
 
 > 本文回答三个问题：**这个插件对外承诺了哪些能力**、**每条能力在注册面/生产面/消费面的落点**、
 > **"清单没漏、注册没虚"这件事由谁证明**。
@@ -168,7 +168,7 @@ v0.16 新增的 `conflict-declarations.ts` / `conflict-findings.ts` / `conflict-
 ## 6. 复核命令
 
 ```bash
-npm test                                              # 101 项（Core 49 / Host 11 / Client 30 / Contract 11；以输出为准）
+npm test                                              # 102 项（Core 50 / Host 11 / Client 30 / Contract 11；以输出为准）
 npx tsx tests/contract/capability.test.ts             # 只跑能力双向比对
 npx tsx tests/contract/install-resilience.test.ts     # optional peer 不得静态 import
 npx tsx tests/contract/panel-snapshot-nullability.test.ts  # 面板可空契约

@@ -110,6 +110,14 @@ function main() {
       NOW,
     )
     check('极端输入被夹到 [0,1]', extreme >= 0 && extreme <= 1, extreme)
+    // 频率是**比率**：计数大于分母（journal 裁剪后只剩 disable、没有启动
+    // note；或同轮重复记 disable）时，0.2 权重的单项不能被顶穿。
+    const overCounted = riskFactors(input({ suspectHits: 9, observations: 1 }), NOW)
+    check('9/1 的频率贡献不超过 0.2 权重', Math.abs(overCounted.crashFrequency) <= 0.2 + 1e-12, overCounted.crashFrequency)
+    const negative = riskFactors(input({ suspectHits: -3, observations: 2 }), NOW)
+    check('负命中不产生负贡献', negative.crashFrequency === 0, negative.crashFrequency)
+    const nanHits = riskFactors(input({ suspectHits: Number.NaN, observations: 2 }), NOW)
+    check('NaN 命中 ⇒ 0（不扩散 NaN）', nanHits.crashFrequency === 0, nanHits.crashFrequency)
   }
 
   console.log('\n== 确定性 ==')

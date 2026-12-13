@@ -54,23 +54,30 @@ import { presentCallOf, presentResultOf, presentationMetaOf } from './tool-prese
  */
 type DefineTool = (definition: Record<string, unknown>) => unknown
 
-/** 尝试同步解析 defineTool；失败返回 null（绝不抛）。 */
-function loadDefineTool(): DefineTool | null {
+/**
+ * 尝试解析 defineTool；失败返回 null（绝不抛）。
+ *
+ * v0.20.3：与 schemastery 同因修复 —— `createRequire()` 在宿主内可能撞上
+ * `ERR_REQUIRE_ESM_RACE_CONDITION`（c25 实测：第一次调用失败、第二次成功，
+ * 于是 `defineToolAvailable` 为 false 而工具实际可用，诊断自相矛盾）。
+ * 改动态 `import()` 一次解析、模块级缓存，注册与诊断读同一个事实。
+ */
+async function loadDefineTool(): Promise<DefineTool | null> {
   try {
-    const proc = (globalThis as { process?: { getBuiltinModule?: (id: string) => unknown } }).process
-    const moduleMod = proc?.getBuiltinModule?.('module') as { createRequire?: (p: string) => (id: string) => unknown } | undefined
-    const createRequire = moduleMod?.createRequire
-    if (typeof createRequire !== 'function') return null
-    const localRequire = createRequire(import.meta.url)
-    const mod = localRequire('@deepseek-ai/dsh-tools') as { defineTool?: DefineTool } | undefined
-    return typeof mod?.defineTool === 'function' ? mod.defineTool : null
+    const mod = (await import('@deepseek-ai/dsh-tools')) as unknown as
+      | { defineTool?: DefineTool; default?: { defineTool?: DefineTool } }
+      | undefined
+    const defineTool = mod?.defineTool ?? mod?.default?.defineTool
+    return typeof defineTool === 'function' ? defineTool : null
   } catch {
     return null
   }
 }
 
+const DefineTool = await loadDefineTool()
+
 /** 当前 dsh-tools 是否可用（诊断面用：false = 工具面降级）。 */
-export const defineToolAvailable: boolean = loadDefineTool() !== null
+export const defineToolAvailable: boolean = DefineTool !== null
 
 /** 只用到 `register` 一面 —— 窄接口让测试不必桩整个 ctx。 */
 export interface ToolRegistrar {
@@ -150,7 +157,7 @@ export function registerGuardTool(tools: ToolRegistrar, deps: ToolDispatchDeps):
     },
   }
 
-  const defineTool = loadDefineTool()
+  const defineTool = DefineTool
   if (defineTool === null) {
     // 降级：定义原样注册（宿主仍能列出工具名），但补一个显式标记说明
     // 工具面不可用。绝不静默注册一个"看起来正常却调不动"的工具。

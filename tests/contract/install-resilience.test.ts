@@ -26,6 +26,8 @@
  */
 import { createRequire } from 'node:module'
 import { readFileSync } from 'node:fs'
+import { copyFile, cp, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
@@ -131,6 +133,39 @@ async function main() {
       // 降级形态必须自带默认值，否则宿主拿不到可用配置。
       const sample = config?.enabled as { default?: unknown } | undefined
       check('降级形态字段带 defaultValue', sample?.default === true, sample)
+    }
+    // v0.20.3：Cordis 0.3 的 resolveConfig 无条件读 `Config["~standard"].validate`。
+    // 两种形态都必须实现标准 schema；否则宿主启动时 TypeError（c25 真机缺陷）。
+    const std = config?.['~standard'] as { validate?: unknown } | undefined
+    check('Config 实现 standard-schema 协议（~standard.validate 可调用）', typeof std?.validate === 'function', typeof std?.validate)
+  }
+
+  console.log('\n== 无 schemastery 降级：标准 schema 仍可被 Cordis 消费 ==')
+  {
+    // 把产物复制到没有 node_modules 的临时目录，强制 `import('@deepseek-ai/schemastery')`
+    // 失败，走 fallback 分支 —— 这是 c25 缺陷的**最小复现环境**。
+    const tempDir = await mkdtemp(join(tmpdir(), 'rg-noschema-'))
+    try {
+      await copyFile(distPath, join(tempDir, 'index.js'))
+      // 临时目录没有 package.json 时 Node 会把 .js 当 CJS，TLA 无法解析。
+      await writeFile(join(tempDir, 'package.json'), '{"type":"module"}')
+      // atomic-write 是真实 dependency（会随安装落盘），复制它；schemastery 不复制，
+      // 以验证可选 peer 缺失时的 fallback。
+      await cp(
+        join(projectRoot, 'node_modules', '@deepseek-ai', 'dsh-atomic-write'),
+        join(tempDir, 'node_modules', '@deepseek-ai', 'dsh-atomic-write'),
+        { recursive: true },
+      )
+      const mod = (await import(pathToFileURL(join(tempDir, 'index.js')).href)) as { Config?: Record<string, unknown> }
+      const config = mod.Config as Record<string, unknown> | undefined
+      const std = config?.['~standard'] as { validate?: (value: unknown) => { value?: Record<string, unknown>; issues?: unknown[] } } | undefined
+      check('降级 Config 仍带 ~standard.validate', typeof std?.validate === 'function', typeof std?.validate)
+      const defaults = std?.validate({})
+      check('validate({}) 填充 8 个默认值', defaults?.value?.enabled === true && defaults?.value?.maxAutoDisable === 2 && defaults?.value?.backupRoot === '', defaults)
+      const bad = std?.validate({ enabled: 'yes' })
+      check('validate 拒绝错误类型并给 path', Array.isArray(bad?.issues) && bad.issues.length > 0, bad)
+    } finally {
+      await rm(tempDir, { recursive: true, force: true })
     }
   }
 

@@ -1,4 +1,4 @@
-# 架构与设计（dsh-recency-guard v0.20.2）
+# 架构与设计（dsh-recency-guard v0.20.3）
 
 > 版本说明：§0 记 v0.13 的三条设计纪律；§1–§15 是 0.7–0.12.1 的决策链与实测记录，
 > **原文保留**（标题里的历史版本号是事件编号，不是当前版本）。v0.14 / v0.15 的变更以
@@ -1013,11 +1013,13 @@ boot 是异步的，其 `updateState` 可能在崩溃之后才拿到执行权；
   并在 README 诚实边界写明「只判定不加权」。
 - **跨实现对拍只覆盖 width 函数**：`rescue.mjs` 与 `tool-text.ts` 的其他重复逻辑
   （CJK 对齐、截断格式）仍靠各自纪律，不声称「两份实现全等价」。
-- **无直接测试仍余 2 个模块**：`event-watch.ts` 与 `tool-registration.ts`（事件订阅 / 组合根接线，
-  需要集成夹具而不是纯函数测试）—— 不把「14→2」写成「已清零」。
+- **直接测试缺口已收口（v0.20.3）**：`event-watch.ts` 新增
+  `tests/unit/event-watch.test.ts`（订阅缺席降级、500ms 尾缘防抖、dispose 幂等/清定时器、
+  detect 失败走 onError）；`tool-registration.ts` 由 `tests/host/tool.test.ts` 直接覆盖
+  （注册出的工具对象 + 三个展示投影 + execute 数据流）。
 - **TD-5**（journal 裁剪窗口）**v0.18 已关闭**：裁剪改**轮转**（rename，
-  无读改写窗口）；TD-6（分区索引同步首写窗口）仍是**部分关闭**，见
-  [tech-debt.md](./tech-debt.md)。
+  无读改写窗口）；TD-6（分区索引同步首写窗口）**v0.20.3 已关闭**（每分区引用 +
+  读取合成 + 锁内迁移），见 [tech-debt.md](./tech-debt.md)。
 
 ---
 
@@ -1332,3 +1334,167 @@ v0.20.2 的统一纪律是**先校验形状，再解释语义；坏形状按无�
   （自动化探针 `DEADLINE_EXCEEDED`）。改为 `role="alertdialog"` 的内联确认条，
   取消只清状态、零副作用；`tests/client/panel-confirm.test.ts` 静态钉住
   「源码不再出现原生 confirm」。
+
+## 25. v0.20.3：结构收口与清单机器门
+
+本轮不新增能力，处理三类「已经知道、但还没有结构性收口」的缺口：
+分区索引的共享读改写窗口、社区 manifest 与代码注册面的漂移、以及
+rescue / 风险比率在病理输入下的边界。共同原则是**把正确性放在结构里，
+而不是放在「记得同步」的纪律里**。
+
+### 25.1 宿主兼容：不设版本上界，把不确定性留给运行时
+
+安装门禁只有一个：`engines.dsh`。本插件声明 `">=0.2.1-rc.5"`，**没有上界**；
+`dsh plugin add` 在范围不满足时才拒绝。六个 `@deepseek-ai/*` peer 全部
+`optional: true`，peer 范围不阻断安装：
+
+| 依赖 | 范围 | 为什么有这个上界 |
+| --- | --- | --- |
+| `@deepseek-ai/dsh-app-boot` / `dsh-config-editor` / `dsh-plugin-manager` / `dsh-tools` | `>=0.2.2-rc.1` | 只有下限；未来版本继续满足 |
+| `@deepseek-ai/cordis` | `>=4.0.5 <5.0.0` | Cordis 主版本 API 断层，宿主自身也锁在 4.1.x |
+| `@deepseek-ai/schemastery` | `>=3.18.0 <4.0.0-0` | 同上，3.x 语义 |
+
+`<5` / `<4` 是**框架主版本线**，不是「宿主版本上界」；它们还是 optional，
+所以不会把未来宿主挡在门外。社区 manifest `compat.hosts` 同步为单一
+`">=0.2.1-rc.5"`，并用顶层 `x-host-compat` 把策略写成机器可读的事实
+（`open-ended` / floor / verified / gate），避免三条 `0.2.x+` 被误读成
+「只支持这三个快照」。
+
+运行时策略是**分级降级**，而不是提前拒绝：
+
+- `webServer` 不在场 ⇒ 不注册路由，面板/工具仍可用（子 fiber 延迟接上）；
+- `configEditor` / `hmr` 不在场 ⇒ 对应能力返回 `unavailable`，零写入；
+- `pluginManager` / `profileContext` / `tools` 是核心必需服务：Cordis 会等它们
+  就绪；若未来宿主真的删掉其中某个，插件不激活，但 apply 不抛异常拖垮宿主。
+- 所有磁盘输入继续按 v0.20.2 的形状校验降级；未知未来字段忽略而不是报错。
+
+**诚实边界**：开放式上界只保证「安装不被版本号挡住」，不保证未来宿主一定
+兼容；兼容性由上述 fail-soft 路径与沙箱/真机回归共同证明，而不是由版本号
+声明替我们承诺。
+
+### 25.2 分区索引：每分区引用 + 读取合成（TD-6 关闭）
+
+旧结构只有一个共享 `partitions.json`：任何写者都要「读最新 → 合并 → 原子写」。
+`apply()` 是同步的，只能做同步首写；若在 apply 之后、boot 的锁内提交之前被
+强杀，就会丢掉「这个工作区曾经登记」的那一条引用。加锁只是缩小窗口，不是
+消除——因为窗口的根因是**共享可变结构**。
+
+新结构把「登记」拆成两层：
+
+```
+.recency-guard/
+├── partitions.json              # 派生镜像：全集快照，给老读者/旧 rescue
+└── partitions/
+    ├── <key>.json               # 每分区引用：只写自己的键
+    └── ...
+```
+
+不变式：
+
+1. **写自己的键**：`writePartitionRef()` 只写 `partitions/<key>.json`，原子写，
+   不读别人的文件 ⇒ 不存在跨进程 read-modify-write，强杀不会丢别人的引用。
+2. **读取合成**：`readPartitionIndex()` = 旧镜像 ∪ 引用文件；同键引用覆盖镜像。
+   「引用已写、镜像未写」的分区仍然可见。
+3. **镜像降级**：`partitions.json` 只在 boot 的 `withFileLock` 内更新，是**派生
+   视图**；它丢一条只影响不认识引用文件的旧读者，不影响本插件/本版 rescue。
+4. **键即文件名**：引用文件名必须是 16 位小写 hex，且文件内 `key` 必须与文件名
+   一致；否则忽略。否则伪造文件名可以让索引指向任意分区目录。
+5. **历史迁移**：boot 锁内提交会把镜像里的历史条目补写成引用文件（幂等）；
+   旧 profile 第一次启动即完成迁移，不需要手工脚本。
+
+`apply()` 现在只做第 1 条；`boot()` 做第 3/5 条。旧版 rescue 仍可读镜像；
+新版 rescue 同时合成引用，并在「索引/引用都缺失、但 `projects/<key>/` 真实
+存在」时接受显式 `--project` —— 这正是早期崩溃最需要救援的场景。
+
+### 25.3 风险频率：比率必须落在定义域内
+
+`riskFactors()` 的频率项定义为 `suspectHits / observations`。journal 轮转后
+分母可能只剩 1（启动 note 被裁掉），或者同一轮重复记了多条 disable，原始
+计数可以大于分母。旧实现不夹取，单项就能顶穿 0.2 的权重，违反「历史频率是
+最弱信号」的模型假设。
+
+v0.20.3 在**计算比率处**夹到 `[0,1]`，`NaN`/负值归零；`riskScore()` 的总夹取
+仍保留（第二道防线）。正常输入（命中数 ≤ 启动数）结果逐位不变；只有病理/
+裁剪后的计数被修正。
+
+### 25.4 rescue 的分区选择：按时刻，不按字典序
+
+旧实现用 `String(lastSeenAt).localeCompare` 选「最近活跃」：ISO 时间串恰好
+可以字典序比较，但历史/手改的 `t` 这类值会排在 `2026-…` 之后，选错分区。
+新实现按 `Date.parse` 降序，不可解析的排最后（「无时间证据」不应赢过有证据
+的记录）。
+
+显式 `--project <key>` 增加兜底：索引/引用都没有、但
+`.recency-guard/projects/<key>/` 真实存在时仍放行。兜底只接受
+`safePartitionKey` 且目录存在，不猜 label/workspace；不存在的键仍 exit 1。
+
+### 25.5 社区 manifest 的机器门
+
+`dsh-plugin.json` 不是安装契约（`package.json` 才是），但它会被
+`files` 打包、被市场/工具消费。v0.20.1 新增 reload 路由时漏了同步
+`x-routes`，而旧契约测试只比对源码 surface，所以无人发现。
+
+v0.20.3 在 `tests/contract/capability.test.ts` 增加：
+
+- `x-routes` 必须与 `ROUTE_SURFACE` 的 `method path name` 逐条相等；
+- `x-tool-namespaces[0].tools` 必须等于 `TOOL_SURFACE.name`；
+- `x-components[0].id` 必须等于 `PANEL_ID`；
+- `version` 必须与 `package.json` 同值；
+- `permissions` 名称唯一、命名空间正确、核心四项存在、外部备份权限存在；
+- `compat.hosts` 只能是开放式下限，不能出现 `<` 或 `||`；
+- 顶层字段只允许 schema 列表 + `x-*`，未知字段直接红。
+
+这样下一次「代码加了路由、清单忘了写」会在 `npm test` 里失败，而不是等到
+市场页面少一个按钮才被发现。
+
+### 25.6 Config 的可选 peer：从 `require` 竞态到标准 schema
+
+v0.13 的「安装不崩」用 `createRequire()` 惰性解析 schemastery，依赖
+`process.getBuiltinModule('module')`。它在 c23（link 安装、schemastery 3.18.5）
+上工作，但在 c25（**真实 tarball**、schemastery 3.20.0 + `cosmokit` ESM）上
+失败：
+
+```
+Error [ERR_REQUIRE_ESM_RACE_CONDITION] Cannot require() ES Module
+  .../@deepseek-ai/cosmokit/lib/index.js because it is not yet fully loaded.
+```
+
+宿主启动时用 `import()` 并行加载 `cosmokit`；Node 24 的 `require(esm)` 看到
+「正在加载中」直接拒绝。`loadSchemastery()` 捕获后返回 `null`，`Config` 退化为
+纯对象 —— 它**没有** `~standard.validate`。Cordis 0.3 的 `resolveConfig`
+（`@deepseek-ai/cordis/lib/index.js:244-250`）无条件执行：
+
+```js
+runtime.Config["~standard"].validate(config)
+```
+
+于是插件在 `apply` 之前就抛 `TypeError: Cannot read properties of undefined
+(reading 'validate')`，宿主只记 `1 entry did not activate`。这是**宿主兼容**
+问题，不是业务逻辑问题，但会让整个守护插件不可用。
+
+修法分两层：
+
+1. **装载层**：`loadSchemastery()` 改 `async`，用原生 `await import()` 等待
+   整张 ESM 依赖图；Config 必须在模块求值期构造，因此用模块级 top-level await。
+   Cordis 以原生 `import()` 加载插件，ESM 规范保证 TLA 完成后才 resolve。
+2. **降级层**：即使 import 也失败（可选 peer 完全缺失），fallback 仍返回
+   `{~standard: {version, vendor, validate}}` + 8 个字段。`~standard` 用
+   `Object.defineProperty` 设为**不可枚举**，不污染设置页的字段枚举；`validate`
+   同步填充默认值、校验 `boolean/number/string`（number 额外要求有限），
+   返回标准 schema 的 `{value}` / `{issues}`。
+
+`tests/contract/install-resilience.test.ts` 增加两道门：
+
+- 真实产物（schemastery 可解析）断言 `Config["~standard"].validate` 是函数；
+- 把产物复制到**没有 node_modules 的临时 ESM 目录**（只复制真实依赖
+  `dsh-atomic-write`），强制走 fallback，断言 `validate({})` 填满 8 个默认值、
+  错误类型返回 `issues`。
+
+这两道门在 c25 修复前会红，修复后通过 —— 兼容缺陷从此有机器证据，不再依赖
+「某次 tarball 安装碰巧发现」。
+
+同一根因也命中了工具注册：`loadDefineTool()` 第一次 `require('@deepseek-ai/dsh-tools')`
+抛同一个 `ERR_REQUIRE_ESM_RACE_CONDITION`，第二次（注册时）却成功，于是
+`defineToolAvailable` 为 false 而工具实际可用。v0.20.3 一并改为模块级
+`await import('@deepseek-ai/dsh-tools')` + 单次缓存，让诊断与真实注册读同一个事实；
+`dsh-tools` 确实缺失时才注册 `degraded: true` 的原样定义。

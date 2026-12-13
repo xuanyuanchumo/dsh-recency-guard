@@ -300,6 +300,92 @@ function main() {
   check('the bundle patch is declared', typeof manifest.dsh?.bundle?.patch === 'string', manifest.dsh?.bundle)
   check('the manifest version is declared', manifest.dsh?.manifestVersion === 1, manifest.dsh?.manifestVersion)
 
+  // v0.20.3：社区 manifest（dsh-plugin.json）此前**没有机器门**，漏掉 reload
+  // 路由后无人发现（源码 10 条、清单 9 条）。这里把它与真实注册面逐条比对：
+  // 任何一个字段漂移都会红，而不是等市场/工具消费到错误清单。
+  console.log('\n== community manifest (dsh-plugin.json) agrees with the code surface ==')
+  {
+    const community = JSON.parse(readFileSync(join(process.cwd(), 'dsh-plugin.json'), 'utf8')) as Record<string, any>
+    const schemaAllowedTopLevel = [
+      '$schema',
+      'manifestVersion',
+      'id',
+      'name',
+      'version',
+      'facets',
+      'requires',
+      'permissions',
+      'contributes',
+      'subscriptions',
+      'license',
+      'source',
+      'artifact',
+      'compat',
+      'overrides',
+    ]
+    const unknownTopLevel = Object.keys(community).filter((key) => !schemaAllowedTopLevel.includes(key) && !key.startsWith('x-'))
+    check('no unknown top-level fields (schema allows x-* extensions)', unknownTopLevel.length === 0, unknownTopLevel)
+    check('the draft manifest version is 0.15', community.manifestVersion === '0.15', community.manifestVersion)
+    check('the community manifest version matches package.json', community.version === manifest.version, {
+      community: community.version,
+      package: manifest.version,
+    })
+    const hostEntry = String(manifest.exports?.['.'] ?? '').replace(/^\.\//, '')
+    check('facets.host.entry points at the host export', community.facets?.host?.entry === hostEntry, {
+      entry: community.facets?.host?.entry,
+      hostEntry,
+    })
+    const hostApi = String(community.facets?.host?.apiVersion ?? '')
+    check('facets.host.apiVersion is a v1 line', /^v[1-9]/.test(hostApi), hostApi)
+    const contract = community.requires?.contracts?.[0]
+    check('the tool contract is declared optional', contract?.apiVersion === 'tools.dsh/v1alpha1' && contract?.kind === 'Tool' && contract?.optional === true, contract)
+    check('requires.services is empty (the schema forbids services)', Array.isArray(community.requires?.services) ? community.requires.services.length === 0 : true, community.requires?.services)
+
+    const toolNamespace = community.contributes?.['x-tool-namespaces']?.[0]
+    check('the tool namespace matches the registered tool', JSON.stringify(toolNamespace?.tools) === JSON.stringify([TOOL_SURFACE.name]), toolNamespace?.tools)
+    const component = community.contributes?.['x-components']?.[0]
+    check('the component id matches the panel id', component?.id === PANEL_ID, { component: component?.id, panel: PANEL_ID })
+    check('the component is enabled by default', component?.defaultEnabled === true, component?.defaultEnabled)
+
+    const routeGroup = community.contributes?.['x-routes']?.[0]
+    check('the route prefix matches ROUTE_PREFIX', routeGroup?.prefix === ROUTE_PREFIX, { prefix: routeGroup?.prefix, ROUTE_PREFIX })
+    const manifestRoutes = Array.isArray(routeGroup?.routes) ? routeGroup.routes : []
+    const expectedRoutes = ROUTE_SURFACE.map((r) => `${r.method} ${r.path} ${r.exposedName}`).sort()
+    const actualRoutes = manifestRoutes.map((r: { method?: unknown; path?: unknown; name?: unknown }) => `${r.method} ${r.path} ${r.name}`).sort()
+    check('the manifest route list equals the registered route surface', JSON.stringify(actualRoutes) === JSON.stringify(expectedRoutes), {
+      actualRoutes,
+      expectedRoutes,
+    })
+    check('the manifest declares the reload route', manifestRoutes.some((r: { path?: unknown }) => r.path === '/recency-guard/api/action/reload'), manifestRoutes.map((r: { path?: unknown }) => r.path))
+
+    const permissions = Array.isArray(community.permissions) ? community.permissions : []
+    const permissionNames = permissions.map((p: { name?: unknown }) => String(p.name))
+    check('the permission names are unique', new Set(permissionNames).size === permissionNames.length, permissionNames)
+    check(
+      'every permission name is namespaced and carries a scope',
+      permissions.every((p: { name?: unknown; scope?: unknown }) => /^dsh-recency-guard\.[a-z][a-z0-9.-]*$/.test(String(p.name)) && typeof p.scope === 'string' && p.scope.length > 0),
+      permissions,
+    )
+    check(
+      'core permissions are declared',
+      ['dsh-recency-guard.fs.read', 'dsh-recency-guard.fs.write', 'dsh-recency-guard.process.probe', 'dsh-recency-guard.http.panel'].every((name) => permissionNames.includes(name)),
+      permissionNames,
+    )
+    check(
+      'the external backup root has its own write permission',
+      permissionNames.includes('dsh-recency-guard.fs.write.backups'),
+      permissionNames,
+    )
+
+    const hosts = Array.isArray(community.compat?.hosts) ? community.compat.hosts.map(String) : []
+    check('compat hosts is a non-empty list', hosts.length > 0, hosts)
+    check('every compat host entry is a lower bound', hosts.every((h) => /^>=/.test(h)), hosts)
+    check('compat hosts keeps the floor', hosts.some((h) => h.includes('0.2.1-rc.5')), hosts)
+    check('compat hosts carries no upper cap', hosts.every((h) => !h.includes('<') && !h.includes('||')), hosts)
+    check('the manifest states the open-ended host policy', community['x-host-compat']?.policy === 'open-ended', community['x-host-compat'])
+    check('the stated floor matches the engines floor', String(community['x-host-compat']?.floor ?? '') === '0.2.1-rc.5', community['x-host-compat']?.floor)
+  }
+
   // 导出路径必须指向**构建产物**，且产物真的存在 ——
   // 指向不存在的路径时，宿主会报「找不到模块」，而插件根本不会加载。
   const hostEntry = String(manifest.exports['.'])
@@ -366,6 +452,13 @@ function main() {
         range,
       )
     }
+    // package.json 的 dsh.compatibility 是市场/装机工具读取的**策略声明**：
+    // 只允许开放式下限，不允许把「已验证版本快照」写成上界。
+    const compatibility = manifest.dsh?.compatibility
+    check('dsh.compatibility declares an open-ended policy', compatibility?.policy === 'open-ended', compatibility)
+    const releases = Object.keys(compatibility?.dshReleases ?? {})
+    check('every dshReleases entry is a lower-bound floor', releases.length > 0 && releases.every((key) => key.endsWith('+')), releases)
+    check('dshReleases keeps the engines floor', releases.some((key) => key.startsWith('0.2.1-rc.5')), releases)
   }
 
   // ── v0.12 「测试代际 ≠ 装机代际」反漂移门 ──

@@ -41,11 +41,13 @@ export function watchPluginChanges(
     const onFn = (ctx as unknown as { on?: (name: string, listener: (payload: unknown) => void) => unknown }).on
     if (typeof onFn !== 'function') return () => {}
     let pending = false
+    let disposed = false
     // 防抖计时器要被**持有**：dispose 时不 clear，一次热重载/reload 就会留下
     // 一个仍会跑 detect 的幽灵定时器（v0.12；compat-guardian 同款手法）。
     // unref() 让它不阻止进程退出 —— 守护插件不该拥有让宿主退不出去的权利。
     let timer: ReturnType<typeof setTimeout> | undefined
     const listener = (): void => {
+      if (disposed) return
       if (pending) {
         // 尾缘防抖：已排队的窗口内再来的事件**推后**执行，
         // 而不是让它落在上一轮 detect 之前（install → enable 连发时，
@@ -66,6 +68,8 @@ export function watchPluginChanges(
     const disposer = onFn.call(ctx, 'plugin-manager/changed', listener)
     onWatched?.('已订阅 plugin-manager/changed')
     return () => {
+      if (disposed) return
+      disposed = true
       if (timer) clearTimeout(timer)
       if (typeof disposer === 'function') {
         try {
