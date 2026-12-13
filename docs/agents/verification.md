@@ -621,8 +621,8 @@ curl -s -o /dev/null -w "%{http_code}" http://127.0.0.1:55312/recency-guard/api/
 | 修复 | lock 根声明与 `package.json` 同步；`install-resilience.test.ts` 新增 lock ↔ package 逐项同值门；`npm test` **102/102**、`lint` 0、`build` 成功 | ✅ |
 | 宿主兼容 | `dsh plugin --profile desktop list` 不再对 `dsh-recency-guard` 报 incompatible；仅剩 `dsh-ops` / `dsh-mcp-connector` 的既有版本门 | ✅ 当前 0.20.3 通过安装闸门 |
 | 市场更新 | 市场把 `latest` 0.20.0 当更新目标；0.20.0 声明 `<0.3.0-0`，宿主拒绝，市场回滚因依赖是 `file:` 无法按精确版本重建 | ❌ 预期失败；npm 0.20.3 未发布前不要点更新 |
-| 桌面路由 | 运行中的桌面宿主 `127.0.0.1:3081` 对 `/recency-guard/api/snapshot` 返回 **401**（不是 404），说明路由已注册、插件已激活 | ✅ 待认证后做面板验收 |
+| 桌面路由 | 宿主 `127.0.0.1:3081` 的全局 web auth 在路由前拦截：`/recency-guard/api/snapshot` 与任意不存在路径都返回 401；未取得 token，不能凭状态码证明路由已注册 | ⏳ 面板/路由待认证后验收 |
 
-> 本节只证明「安装形态 + 兼容门 + 路由注册」；桌面面板的认证后数据面尚未逐项
-> 复验。市场更新失败是 **npm `latest` 仍为 0.20.0** 与 `file:` 依赖不可回滚叠加，
-> 不是当前 0.20.3 的运行时缺陷。
+> 本节只证明「安装形态 + 兼容门 + 宿主 CLI 不再报 incompatible」；桌面面板的
+> 认证后数据面尚未逐项复验。市场更新失败是 **npm `latest` 仍为 0.20.0** 与
+> `file:` 依赖不可回滚叠加，不是当前 0.20.3 的运行时缺陷。
