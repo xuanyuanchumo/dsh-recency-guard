@@ -649,3 +649,24 @@ curl -s -o /dev/null -w "%{http_code}" http://127.0.0.1:55312/recency-guard/api/
 > 路径执行了一次归档，属于预期行为，不是误触发。桌面强制重启产生的
 > `crash-detected` 是测试现场，不是产品回归；真实崩溃检测已在既有
 > `fault-injection` 与 `boot-crashseq` 测试覆盖。
+
+#### 8.14 cycle-27 审计（2026-12-14）
+
+| 项 | 观测 | 结论 |
+| --- | --- | --- |
+| 静态验证 | `npm run lint` 0；`npm run build` 成功（host 395.7kb / client 355.1kb）；`npm test` **102/102**（Core 50 / Host 11 / Client 30 / Contract 11） | ✅ |
+| 最近备份清单 | `tests/unit/versioned-backup.test.ts`：`@scope/pkg` 真实包名、`writtenAt` 非空、工具文本不含 `? · ?`；损坏文件仍列出但不伪造时间 | ✅ TD-32 |
+| 时间线排序 | 同测试：1.9.0 / 1.10.0 / 1.11.0 + `retain=2` ⇒ 保留 1.10.0 / 1.11.0；聚合显示 `@scope/pkg` 原名，不再回退 pathSafeName | ✅ TD-33 |
+| 注册回报 | `tests/host/routes.test.ts` 模拟 duplicate route：失败路由不进入 `onRegister` 回报名单，其余路由照常回报，失败进 `logError` | ✅ TD-34 |
+| 工具输入边界 | `tests/unit/guard-observe-dispatch.test.ts`：`history.limit` 缺省/负数 ⇒ 40，1e9 ⇒ 200，3.8 ⇒ 3 | ✅ TD-34 |
+| 文件权限 | 非 Windows 平台断言最近/时间线备份 `0600`；Windows 本机按平台跳过（POSIX mode 不适用） | ✅ TD-35（条件断言） |
+| c23 link 真机 | `snapshot` 200：`pluginVersion=0.20.3`、`hostVersion=0.3.0-rc.1`、`capability=25/14`、`gaps=[]`、`buildFreshness.stale=false`、`journalMalformed=0` | ✅ 修复版可激活 |
+| c25 tarball 真机 | 新包 `npm pack` 13 文件、362.8 kB、shasum `de0aba9…`；`dsh plugin add` 仍因 `koffi@3.1.1` ignored builds exit 1，按 tarball 内容同步到 profile 后启动：`snapshot` 200、`pluginVersion=0.20.3`、`hostVersion=0.3.0-rc.1`、`capability=25/14`、`gaps=[]`、`buildFreshness.stale=null`（发布形态）；GET `/action/archive` ⇒ 405 | ✅ 包内容可激活；安装器退出码仍是已知宿主/pnpm 边界 |
+| 桌面真机 | 重启后宿主 `pid=5280`、3081 监听；journal 新增 `dsh 启动 pid=5280` 与 `update dsh-recency-guard 0.20.3 runtime-stamp`；state 的 `bundleStamps['dsh-recency-guard']=0.20.3\|…`、`autoDisabled=[dsh-free-search]`、`crashSeq=0` | ✅ 插件已随新构建激活 |
+| 桌面 HTTP 面板 | 3081 仍有全局 web auth；未取得桌面 token，不以 401/200 猜测路由注册 | ⏳ 待认证后按 §8.7.7 复验 |
+
+> 本轮桌面重启由测试脚本强制结束旧实例，`abnormalExitSeq` 从 2 增到 4（测试现场），
+> `crashSeq` 仍为 0、历史 `autoDisabled` 未被覆盖；这是真机测试副作用，不是产品回归。
+> c25 的 `dsh plugin add` 退出码问题与 8.11 同因（`koffi` ignored build scripts），
+> 本轮用 tarball 内容同步后验证包本身可激活；正式发布仍应优先修复安装器或改用不依赖
+> `koffi` 的安装路径。

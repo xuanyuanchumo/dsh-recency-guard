@@ -463,14 +463,16 @@ export function registerRoutes(ctx: RouteContext, webServer: WebServerLike): () 
     console.error(line)
   }
 
-  const add = (route: WebRouteLike): void => {
+  const add = (route: WebRouteLike): boolean => {
     try {
       disposers.push(webServer.register(route))
+      return true
     } catch (error) {
       // 路由注册失败不应拖垮插件主体（宿主可能没有 webServer，
       // 或路径已被占用）。失败必须**响亮**：写进宿主日志而不是静默，
       // 也不写 console.error —— 那条通道不进宿主日志采集（v0.12 修正）。
       reportError(`路由注册失败 ${route.path}: ${String(error)}`)
+      return false
     }
   }
 
@@ -482,8 +484,9 @@ export function registerRoutes(ctx: RouteContext, webServer: WebServerLike): () 
       reportError(`路由 ${entry.name} 没有 handler，跳过注册`)
       continue
     }
-    add({ kind: 'exact', path: entry.path, handler })
-    // 注册成功才回报（回调本身出错不影响注册结果）。
+    // 注册成功才回报；`register()` 抛错时 disposer 没有入栈，不能把
+    // 「尝试注册过」当成「注册成功」—— 否则契约自检会把缺失路由报成已注册。
+    if (!add({ kind: 'exact', path: entry.path, handler })) continue
     try {
       ctx.onRegister?.(entry.exposedName)
     } catch {

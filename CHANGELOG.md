@@ -33,6 +33,20 @@
 
 ### Fixed
 
+- **cycle-27 审计：最近备份清单不再显示 `? · ?`**：`Store.listBackups()` 返回的是
+  pathSafeName 后的文件名，`formatBackups()` 要的是 `{bundle, writtenAt}`；新增
+  `Store.listBackupEntries()` 读取备份文件内的原件，`tool backups` 改用它。
+  作用域包 `@scope/pkg` 不再显示成 `@scope_pkg-<hash>`；损坏备份仍列出但不伪造时间。
+- **cycle-27 审计：时间线按 `savedAt` 排序**：旧实现按文件名（版本号开头）字典序，
+  `1.10.0` 会排在 `1.9.0` 前，`pruneVersionedBackups()` 可能把较新的版本当最旧删掉；
+  现在行内读取 `savedAt` 升序、无效时间回退文件名，`retain` 保留真正最新的版本。
+- **cycle-27 审计：注册回报只说真话**：`registerRoutes()` 的 `add()` 捕获注册异常后
+  仍会回报 `onRegister`，契约自检会把注册失败的路由当已注册。现在只有
+  `register()` 成功才回报；失败进 `logError`。
+- **cycle-27 审计：history limit 边界**：0/负数/NaN 回退默认 40，正数向下取整并封顶
+  200，避免空历史假象或超大读取；新增纯函数与单测。
+- **cycle-27 审计：备份/状态异步写权限收紧**：配置备份可能含插件密钥，异步写入
+  从 `0644` 统一为 `0600`（与 sync 决策/指针写一致）；非 Windows 平台测试断言。
 - **TD-6 关闭**：`apply()` 的同步首写不再触碰共享索引；强杀窗口结构性消失。
 - **风险频率越界**：`riskFactors().crashFrequency` 夹到 `[0,1]`，病理计数不再
   顶穿 0.2 权重。

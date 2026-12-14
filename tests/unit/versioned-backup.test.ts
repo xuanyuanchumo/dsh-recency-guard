@@ -16,7 +16,7 @@
  * 5. best-effort：目录不可写时返回 null，绝不抛 —— 备份不能中断更新检测主流程。
  */
 import { mkdtemp, rm } from 'node:fs/promises'
-import { existsSync, readdirSync } from 'node:fs'
+import { existsSync, readdirSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Store } from '../../src/host/data/store.ts'
@@ -81,6 +81,53 @@ async function main() {
         const rows = await store.listVersionedBackups('dsh-edge')
         check(`retain=${String(retain)} keeps at least one backup`, rows.length >= 1, rows.map((r) => r.version))
         check(`retain=${String(retain)} keeps the newest`, rows[rows.length - 1]?.version === '1.2.0', rows.map((r) => r.version))
+      }
+    }
+
+    console.log('\n== 时间线按 savedAt 排序（版本号不可字典序比较）==')
+    {
+      const store = new Store(root, 'p-order')
+      await store.init()
+      for (const version of ['1.9.0', '1.10.0', '1.11.0']) {
+        await store.writeVersionedBackup('numeric-order', version, { version }, { retain: 2 })
+        await new Promise((resolve) => setTimeout(resolve, 5))
+      }
+      const rows = await store.listVersionedBackups('numeric-order')
+      check('retain 保留真正最新的两版（1.10.0 / 1.11.0）', rows.map((r) => r.version).join(',') === '1.10.0,1.11.0', rows.map((r) => r.version))
+      const bundles = await store.listVersionedBackupBundles()
+      const row = bundles.find((b) => b.bundle === 'numeric-order')
+      check('聚合的最新版本是 1.11.0（不是字典序最大的 1.9.0）', row?.latestVersion === '1.11.0', row)
+    }
+
+    console.log('\n== 作用域包名：展示真实 bundle，不暴露路径投影 ==')
+    {
+      const store = new Store(root, 'p-scope')
+      await store.init()
+      await store.writeVersionedBackup('@scope/pkg', '1.2.3', {}, { retain: 5 })
+      const rows = await store.listVersionedBackups('@scope/pkg')
+      check('时间线行携带真实 bundle 名', rows[0]?.bundle === '@scope/pkg', rows[0])
+      const bundles = await store.listVersionedBackupBundles()
+      check('聚合行不回退到 pathSafeName 目录名', bundles[0]?.bundle === '@scope/pkg', bundles)
+    }
+
+    console.log('\n== backups 工具消费面：最近一份结构化清单 ==')
+    {
+      const store = new Store(root, 'p-tool')
+      await store.init()
+      await store.writeBackup('@scope/pkg', { a: 1 })
+      const entries = await store.listBackupEntries()
+      check('最近一份清单返回真实 bundle 名', entries[0]?.bundle === '@scope/pkg', entries)
+      check('最近一份清单带 writtenAt', typeof entries[0]?.writtenAt === 'string' && entries[0].writtenAt.length > 0, entries)
+      const { formatBackups } = await import('../../src/host/surface/tool-render.ts')
+      const out = formatBackups(entries, await store.listVersionedBackupBundles())
+      const text = out.lines.join('\n')
+      check('工具文本显示 @scope/pkg 而不是 ?', text.includes('@scope/pkg') && !text.includes('? · ?'), text)
+      if (process.platform !== 'win32') {
+        const recentPath = await store.writeBackup('mode-check', { token: 'sensitive' })
+        const versionedPath = await store.writeVersionedBackup('mode-check', '1.0.0', { token: 'sensitive' })
+        // 备份可能含插件密钥：Linux/macOS 上必须是属主读写（0600）。
+        check('最近备份文件权限 0600', (statSync(recentPath).mode & 0o777) === 0o600, (statSync(recentPath).mode & 0o777).toString(8))
+        check('时间线备份文件权限 0600', versionedPath !== null && (statSync(versionedPath).mode & 0o777) === 0o600, versionedPath === null ? 'null' : (statSync(versionedPath).mode & 0o777).toString(8))
       }
     }
 

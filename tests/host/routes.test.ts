@@ -96,6 +96,27 @@ async function main() {
   check('restore 路由已注册', byPath.has(ROUTE_PATHS.restore))
   check('reload 路由已注册', byPath.has(ROUTE_PATHS.reload))
 
+  console.log('\n== 注册回报只算成功注册（v0.20.3 诊断真实性）==')
+  {
+    const reported: string[] = []
+    const errors: string[] = []
+    const flaky = {
+      register(route: { path: string }) {
+        if (route.path === ROUTE_PATHS.graph) throw new Error('duplicate route')
+        return () => {}
+      },
+    }
+    const ctx2: RouteContext = {
+      ...ctx,
+      onRegister: (name: string) => reported.push(name),
+      logError: (message: string) => errors.push(message),
+    }
+    registerRoutes(ctx2, flaky)
+    check('注册成功才回报：失败路由不在已注册名单', !reported.includes('recency-guard.graph'), reported)
+    check('其余路由仍正常回报', reported.includes('recency-guard.panel') && reported.includes('recency-guard.reload'), reported)
+    check('失败会进宿主日志出口', errors.some((line) => line.includes(ROUTE_PATHS.graph)), errors)
+  }
+
   console.log('\n== 动作路由方法守卫（P0）==')
   {
     const res = stubResponse()

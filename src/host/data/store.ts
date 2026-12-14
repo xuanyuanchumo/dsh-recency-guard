@@ -570,7 +570,7 @@ export class Store {
   }
 
   async writeSnapshot(snap: Record<string, string>): Promise<void> {
-    await writeFileAtomic(this.snapshotPath, JSON.stringify(snap, null, 2), { mode: 0o644 })
+    await writeFileAtomic(this.snapshotPath, JSON.stringify(snap, null, 2), { mode: 0o600 })
     this.clearCorruption('snapshot')
   }
 
@@ -648,7 +648,7 @@ export class Store {
   }
 
   async writeState(state: GuardState): Promise<void> {
-    await writeFileAtomic(this.statePath, JSON.stringify(persistedState(state), null, 2), { mode: 0o644 })
+    await writeFileAtomic(this.statePath, JSON.stringify(persistedState(state), null, 2), { mode: 0o600 })
     this.clearCorruption('state')
   }
 
@@ -831,7 +831,7 @@ export class Store {
         // 锁内重读：锁外读到的快照可能已被别的进程改过。
         const current = this.readDecisionSync()
         const next = mutate(current)
-        await writeFileAtomic(this.decisionPath, JSON.stringify({ ...next, schemaVersion: SCHEMA_VERSION }, null, 2), { mode: 0o644 })
+        await writeFileAtomic(this.decisionPath, JSON.stringify({ ...next, schemaVersion: SCHEMA_VERSION }, null, 2), { mode: 0o600 })
         this.clearCorruption('decision')
         return next
       },
@@ -849,7 +849,8 @@ export class Store {
     await writeFileAtomic(
       file,
       JSON.stringify({ bundle, savedAt: new Date().toISOString(), config }, null, 2),
-      { mode: 0o644 },
+      // 配置备份可能含插件密钥/令牌：与 sync 决策写同一权限纪律（属主读写）。
+      { mode: 0o600 },
     )
     await this.append({ kind: 'config-backup', bundle })
     return file
@@ -893,7 +894,7 @@ export class Store {
       await writeFileAtomic(
         file,
         JSON.stringify({ bundle, version, savedAt: new Date().toISOString(), config }, null, 2),
-        { mode: 0o644 },
+        { mode: 0o600 },
       )
       await this.pruneVersionedBackups(bundle, options.retain ?? 5)
       return file
@@ -902,8 +903,8 @@ export class Store {
     }
   }
 
-  /** 一个插件的时间线备份清单（旧 → 新），供工具与面板对账。 */
-  async listVersionedBackups(bundle: string): Promise<Array<{ file: string; version: string; savedAt: string }>> {
+  /** 一个插件的时间线备份清单（按 savedAt 旧 → 新），供工具与面板对账。 */
+  async listVersionedBackups(bundle: string): Promise<Array<{ file: string; version: string; savedAt: string; bundle: string }>> {
     const dir = join(this.backupsDir, 'versions', pathSafeName(bundle))
     if (!existsSync(dir)) return []
     let files: string[]
@@ -912,20 +913,31 @@ export class Store {
     } catch {
       return []
     }
-    const rows: Array<{ file: string; version: string; savedAt: string }> = []
-    for (const f of files.filter((x) => x.endsWith('.json')).sort()) {
+    const rows: Array<{ file: string; version: string; savedAt: string; bundle: string }> = []
+    for (const f of files.filter((x) => x.endsWith('.json'))) {
       try {
-        const parsed = JSON.parse(await readFile(join(dir, f), 'utf8')) as { version?: string; savedAt?: string }
+        const parsed = JSON.parse(await readFile(join(dir, f), 'utf8')) as { bundle?: string; version?: string; savedAt?: string }
         rows.push({
           // 完整路径：调用方（prune、工具层）不再自己拼路径，避免两处路径规则漂移。
           file: join(dir, f),
           version: typeof parsed.version === 'string' ? parsed.version : 'unknown',
           savedAt: typeof parsed.savedAt === 'string' ? parsed.savedAt : '',
+          // 目录名是 pathSafeName(bundle)，不能反向当真实包名（@scope/pkg 会被
+          // 折成 @scope_pkg-<hash>）；文件内的 bundle 才是原名。
+          bundle: typeof parsed.bundle === 'string' && parsed.bundle !== '' ? parsed.bundle : bundle,
         })
       } catch {
         /* 损坏行不计入清单，但不删 —— 用户可能要手工抢救 */
       }
     }
+    // 文件名以版本开头，不能当时间序（1.10.0 会字典序排在 1.9.0 前）。
+    // 保留策略按 rows 的先后删「最旧」，所以必须按 savedAt 排序。
+    rows.sort((a, b) => {
+      const at = Date.parse(a.savedAt)
+      const bt = Date.parse(b.savedAt)
+      if (Number.isFinite(at) && Number.isFinite(bt) && at !== bt) return at - bt
+      return a.file.localeCompare(b.file)
+    })
     return rows
   }
 
@@ -944,7 +956,9 @@ export class Store {
       const rows = await this.listVersionedBackups(name)
       if (rows.length === 0) continue
       const latest = rows[rows.length - 1]
-      out.push({ bundle: name, count: rows.length, latestVersion: latest?.version, latestAt: latest?.savedAt })
+      // rows 已按 savedAt 旧→新排序；bundle 取文件内原名，避免展示
+      // @scope_pkg-<hash> 这种路径投影冒充包名。
+      out.push({ bundle: latest?.bundle ?? name, count: rows.length, latestVersion: latest?.version, latestAt: latest?.savedAt })
     }
     return out
   }
@@ -1006,6 +1020,39 @@ export class Store {
     if (!existsSync(this.backupsDir)) return []
     const files = await readdir(this.backupsDir)
     return files.filter((f) => f.endsWith('.json')).map((f) => f.replace(/\.json$/, ''))
+  }
+
+  /**
+   * 最近一份配置备份的结构化清单（工具 `backups` 的消费面）。
+   *
+   * `listBackups()` 返回的是**文件名投影**（pathSafeName 后的 bundle）；
+   * 直接把字符串喂给 `formatBackups` 会显示 `? · ?`，作用域包名也会变成
+   * `@scope_pkg-<hash>`。这里读取文件内的 `bundle` / `savedAt` 原件，
+   * 形状坏的文件仍列名但不伪造时间（savedAt 为空由渲染层显示未知）。
+   */
+  async listBackupEntries(): Promise<Array<{ bundle: string; writtenAt: string }>> {
+    if (!existsSync(this.backupsDir)) return []
+    let files: string[]
+    try {
+      files = await readdir(this.backupsDir)
+    } catch {
+      return []
+    }
+    const rows: Array<{ bundle: string; writtenAt: string }> = []
+    for (const f of files.filter((x) => x.endsWith('.json')).sort()) {
+      const stem = f.replace(/\.json$/, '')
+      try {
+        const parsed = JSON.parse(await readFile(join(this.backupsDir, f), 'utf8')) as { bundle?: string; savedAt?: string }
+        rows.push({
+          bundle: typeof parsed.bundle === 'string' && parsed.bundle !== '' ? parsed.bundle : stem,
+          writtenAt: typeof parsed.savedAt === 'string' ? parsed.savedAt : '',
+        })
+      } catch {
+        // 损坏备份仍列出（用户可能要抢救），但不编造时间。
+        rows.push({ bundle: stem, writtenAt: '' })
+      }
+    }
+    return rows
   }
 }
 

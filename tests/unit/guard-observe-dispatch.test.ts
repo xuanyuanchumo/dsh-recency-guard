@@ -171,6 +171,7 @@ console.log('\n== tool-dispatch：审计先落盘、失败不阻塞动作 ==')
   check('action 表覆盖工具 schema 的全部 action', ['status', 'history', 'recover', 'restore', 'reenable', 'backups', 'archive', 'archives', 'reload'].every((a) => a in TOOL_ACTIONS), Object.keys(TOOL_ACTIONS))
 
   const order: string[] = []
+  const seenHistoryLimits: number[] = []
   const deps: ToolDispatchDeps = {
     status: async () => ({ profile: 'p', dshVersion: '0.17.0', enabled: true, crashedLastRun: false, crashSeq: 0, stabilized: true, autoDisabled: [], suspectRanking: [], experimentalSuspects: [] }),
     recoverNow: async () => {
@@ -182,8 +183,11 @@ console.log('\n== tool-dispatch：审计先落盘、失败不阻塞动作 ==')
     archiveReset: async () => ({ archiveDir: '/a', count: 0, skipped: [] }),
     archives: async () => [],
     store: {
-      readJournal: async () => [],
-      listBackups: async () => [],
+      readJournal: async (limit = 100) => {
+        seenHistoryLimits.push(limit)
+        return []
+      },
+      listBackupEntries: async () => [],
       listVersionedBackupBundles: async () => [],
       append: async () => {
         order.push('audit')
@@ -192,6 +196,15 @@ console.log('\n== tool-dispatch：审计先落盘、失败不阻塞动作 ==')
   }
   const statusOut = await dispatchToolAction(deps, 'status', {})
   check('status 分派返回 ToolOutcome（有 lines）', Array.isArray(statusOut.lines), statusOut)
+  await dispatchToolAction(deps, 'history', {})
+  await dispatchToolAction(deps, 'history', { limit: -7 })
+  await dispatchToolAction(deps, 'history', { limit: 1e9 })
+  await dispatchToolAction(deps, 'history', { limit: 3.8 })
+  check(
+    'history limit 越界归一（缺省 40 / 负数 40 / 上限 200 / 小数向下取整）',
+    seenHistoryLimits.join(',') === '40,40,200,3',
+    seenHistoryLimits,
+  )
   const recoverOut = await dispatchToolAction(deps, 'recover', { reason: '人工确认' })
   check('recover 分派成功', Array.isArray(recoverOut.lines), recoverOut)
   check('审计行先于动作（崩溃时也留得下证据）', order[0] === 'audit' && order[1] === 'recover', order)

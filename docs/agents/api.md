@@ -277,11 +277,11 @@ v0.4 起 `execute` 返回**规范 JSON 对象**（不再是字符串）：
 | action | 参数 | 行为 |
 |---|---|---|
 | `status` | — | 崩溃状态、嫌疑排名（**全量**，v0.8 起不再截断 10）、实验性名单、量化指标、**当前 `conflicts`（声明式冲突，带出处）与上次 `unresolved`（隔离后残余）**；输出带 `workspace` + `projectKey`（隔离归因）与「插件版本」「问题反馈」 |
-| `history` | `limit?=40` | 安装/更新/崩溃/恢复事件时间线 |
+| `history` | `limit?=40` | 安装/更新/崩溃/恢复事件时间线。**cycle-27**：0/负数/NaN 回退 40，正数向下取整并封顶 200 |
 | `recover` | — | 立即做一次恢复：按确定性冲突做**贪心最小隔离**（含依赖联动、优先级排序；无声明时退回纯 recency），返回 `disabled` + `unresolved` + `note` |
 | `restore` | — | 重新启用非嫌疑插件，首要嫌疑保持关闭 |
 | `reenable` | `bundle` | 手动重新启用某个插件 |
-| `backups` | — | 配置备份清单 |
+| `backups` | — | 配置备份清单。**cycle-27**：最近一份从备份文件读 `{bundle, writtenAt}`（不再显示 pathSafeName/`? · ?`）；时间线按 `savedAt` 排序并使用文件内真实包名 |
 | `archive` | `reason?` | **v0.4 新增**：归档产物并重置（按最新事实重新自举）；**v0.12**：写动作先落审计行 |
 | `archives` | — | **v0.4 新增**：历史归档清单；**v0.6**：每份归档带 `summary`（crashSeq/autoDisabled/journalEvents，取自 manifest —— 举他对照的事实基线） |
 | `reload` | `reason?`、`force?` | **v0.20 新增**：请求宿主热重载本插件。判据「运行实例 revision ⇄ 当前 dist revision」；三态 `scheduled`（in-flight 已落盘）/ `refused`（产物过期→先 build；实例已最新→无需重载；史账不可写→无审计不重载）/ `unavailable`（无 hmr，零写入）。`force=true` 跳过前两类拒绝（测试/演示用）。**拒绝也落史账**（可复核的执行事实） |

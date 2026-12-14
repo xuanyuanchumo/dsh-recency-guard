@@ -28,7 +28,7 @@ export interface ToolDispatchDeps {
   archives(): Promise<unknown>
   /** 请求宿主热重载本插件（v0.20.0；同步编排，返回三态结果）。 */
   reloadSelf(force: boolean, reason: string): unknown
-  store: Pick<Store, 'readJournal' | 'listBackups' | 'listVersionedBackupBundles' | 'append'>
+  store: Pick<Store, 'readJournal' | 'listBackupEntries' | 'listVersionedBackupBundles' | 'append'>
 }
 
 /** handler 统一签名：args 已由调用方按 action 收窄。 */
@@ -91,10 +91,28 @@ function auditJournalEvent(action: string, args: { bundle?: string; reason?: str
   }
 }
 
+/** history 默认条数。与工具描述里的「默认 40」保持一致。 */
+const HISTORY_DEFAULT_LIMIT = 40
+/** 单次最多返回的历史条数：防止模型传 1e9 让读取/渲染无界放大。 */
+const HISTORY_MAX_LIMIT = 200
+
+/**
+ * history limit 的边界归一。
+ *
+ * schema 只声明了 `type: number`，模型可以传 0、负数或 1e9：
+ * - `readJournal` 对非法 limit 会返回空数组（看起来像「没有历史」）；
+ * - 超大值则绕过观测面有界的设计。
+ * 非法/缺省回退默认，正数向下取整并封顶。纯函数，便于单测。
+ */
+export function normalizeHistoryLimit(raw: number | undefined): number {
+  if (raw === undefined || !Number.isFinite(raw) || raw <= 0) return HISTORY_DEFAULT_LIMIT
+  return Math.max(1, Math.min(HISTORY_MAX_LIMIT, Math.floor(raw)))
+}
+
 /** action → handler 表。键的集合必须与工具 schema 的 enum 一致（契约测试核对）。 */
 export const TOOL_ACTIONS: Record<string, Handler> = {
   status: async (deps) => formatStatus((await deps.status()) as never),
-  history: async (deps, args) => formatHistory((await deps.store.readJournal(args.limit ?? 40)) as never),
+  history: async (deps, args) => formatHistory((await deps.store.readJournal(normalizeHistoryLimit(args.limit))) as never),
   recover: async (deps) => formatRecover((await deps.recoverNow()) as { disabled: string[]; note: string }),
   restore: async (deps) => formatRestore((await deps.restore()) as { reenabled: string[]; keptDisabled: string[]; note: string }),
   reenable: async (deps, args) => {
@@ -105,7 +123,7 @@ export const TOOL_ACTIONS: Record<string, Handler> = {
       hasConfigBackup: boolean
     })
   },
-  backups: async (deps) => formatBackups(await deps.store.listBackups(), await deps.store.listVersionedBackupBundles()),
+  backups: async (deps) => formatBackups(await deps.store.listBackupEntries(), await deps.store.listVersionedBackupBundles()),
   archive: async (deps, args) => formatArchive((await deps.archiveReset(args.reason?.trim() || '工具触发归档重置')) as never),
   archives: async (deps) => formatArchives((await deps.archives()) as never),
   reload: async (deps, args) => formatReload(deps.reloadSelf(args.force === true, args.reason?.trim() || '工具请求热重载') as never),
