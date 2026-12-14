@@ -161,6 +161,36 @@ async function main() {
     rmSync(customRoot, { recursive: true, force: true })
   }
 
+  console.log('\n== J9 跨分区只读视图读坏 state：不得在对方目录留写痕迹 ==')
+  {
+    // 读坏文件会触发 noteCorruption：当前分区启动时复制 .corrupt + 写 journal
+    // 是合规的；但「查看另一个分区」不能借读视图改对方的证据链。
+    writeFileSync(join(dirA, 'state.json'), '{"crashSeq":', 'utf8')
+    const journalPath = join(dirA, 'journal.jsonl')
+    const corruptPath = join(dirA, 'state.json.corrupt')
+    const beforeJournal = existsSync(journalPath)
+    await buildPartitionSnapshot(
+      {
+        profileDir,
+        profileName: 'isolation-probe',
+        config: { versionedBackups: true, backupRetain: 5, configEditorAvailable: false },
+        selfPackage: { version: '0.20.3', repositoryUrl: null, issuesUrl: null },
+        buildFreshness: {
+          stale: null,
+          revision: null,
+          builtAt: null,
+          newestSourceAt: null,
+          driftMs: null,
+          builtVersion: null,
+          reason: null,
+        },
+      },
+      keyA,
+    )
+    check('跨分区读坏 state 不生成 .corrupt 副本', !existsSync(corruptPath), corruptPath)
+    check('跨分区读坏 state 不向对方 journal 追加 note', existsSync(journalPath) === beforeJournal, { beforeJournal, after: existsSync(journalPath) })
+  }
+
   try {
     rmSync(profileDir, { recursive: true, force: true })
   } catch {

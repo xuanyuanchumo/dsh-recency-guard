@@ -69,7 +69,9 @@ export async function buildPartitionSnapshot(
       reason: `未知分区 ${key}（本 profile 只有 ${index.partitions.length} 个分区）`,
     }
   }
-  const viewer = new Store(input.profileDir, key, input.config.backupRoot)
+  // 只读：修坏文件/写 `.corrupt`/追加 journal 都是「本分区启动」的职责，
+  // 跨分区查看不能借读视图修改其他项目的证据链。
+  const viewer = new Store(input.profileDir, key, input.config.backupRoot, { readOnly: true })
   const [state, journal] = await Promise.all([viewer.readState(), viewer.readJournal(40)])
   const events = journal
     .slice(-40)

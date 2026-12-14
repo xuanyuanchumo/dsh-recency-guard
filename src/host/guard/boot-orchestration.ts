@@ -102,7 +102,7 @@ export async function runBootOrchestration(deps: BootOrchestrationDeps): Promise
     })
   }
 
-  const state = await deps.store.readState()
+  let state = await deps.store.readState()
   // 文件存在就是崩溃现场，**即使形状坏了**：不能让一份半截写的 `crashed`
   // 永久留在目录里、每轮启动都当「无哨兵」跳过。形状坏 ⇒ exitCode 未知，
   // 但仍按崩溃轮对账；对账落盘后再消费（与有效哨兵同一时序）。
@@ -149,20 +149,28 @@ export async function runBootOrchestration(deps: BootOrchestrationDeps): Promise
   deps.reconcilePrepared()
 
   // 崩溃恢复已在崩溃那一轮发布过决策并记录了被关的插件。
-  const recovering = state.autoDisabled.length > 0
+  // 注意：`recovering` 必须在级联刹车回滚**之后**重算 —— 回滚会把次级插件
+  // 放回、可能清空名单；用回滚前的旧值会让后续分支把「已回滚」误读成
+  // 「仍在崩溃循环」，甚至在异常轮里再次触发禁用，把刚放回的插件又关回去。
 
   // ---------- 级联刹车回滚（v0.18 T16-12） ----------
   // 崩溃路径置了 rollbackArmed ⇒ 本轮启动先把被误伤的插件放回来，
   // 只保留头号嫌疑。**必须在恢复分支之前执行**：否则下面
   // shouldRestoreAfterBoot / recovering 的分支会把「待回滚」误读为
   // 「正常恢复中」，跳过回滚动作。
+  let rollbackDone = false
   if (state.rollbackArmed) {
     deps.store.appendSync({
       kind: 'note',
       detail: `[recency-guard] 启动检测到级联刹车回滚标记（上一轮升级到顶）⇒ 执行回滚到崩溃前启动状态`,
     })
     await deps.executeRollback()
+    rollbackDone = true
+    // 回滚会清零 crashSeq/abnormalExitSeq 并把 autoDisabled 收敛到「仅头号」；
+    // 必须重读，不能用回滚前的内存副本参与后面的 CAS 与分支。
+    state = await deps.store.readState()
   }
+  const recovering = state.autoDisabled.length > 0
 
   // 状态机迁移（白盒透明：每次迁移都带原因与时刻）。
   if (crashedLastRun) {
@@ -177,8 +185,11 @@ export async function runBootOrchestration(deps: BootOrchestrationDeps): Promise
     crashedRun: false,
     lastExitCode: undefined,
     // 计数随每轮启动重写：abnormal 累加，clean/concurrent 归零。
-    // 不在别处清零 ⇒ 「计数从哪来」只有一条路径可查。
-    abnormalExitSeq: abnormalSeqNext,
+    // 但级联刹车回滚已经把计数清零（「回到已知状态，下一轮从干净起点升级」），
+    // 这里若再用回滚前算出的 abnormalSeqNext 覆盖，会把它重新写回去，
+    // 下一次崩溃立刻再次触发刹车 —— 正是 T16-12 要修的「回滚了但马上又关回去」。
+    // 因此回滚发生的那一轮保留回滚写入的当前值（CAS 由 s 读到的磁盘值为准）。
+    abnormalExitSeq: rollbackDone ? s.abnormalExitSeq : abnormalSeqNext,
   }))
 
   try {
@@ -210,7 +221,11 @@ export async function runBootOrchestration(deps: BootOrchestrationDeps): Promise
   // 但新增通道之后不再成立：异常终止同样没有哨兵。若沿用旧条件，
   // 「关了嫌疑插件 → 又死一次（无哨兵）」会被读成「崩溃已过」而把插件
   // 全部恢复 —— 那等于把刚建立的隔离亲手拆掉，正是崩溃循环最需要的反面。
-  if (shouldRestoreAfterBoot({ recovering, exitClass }) && !crashedLastRun) {
+  if (rollbackDone) {
+    // 回滚本身就是这一轮的恢复动作：不再追加禁用（会把刚放回的插件又关回去），
+    // 也不再重复 scheduleAutoRestore（回滚已经按「保留头号」收敛）。
+    deps.warn('[recency-guard] 级联刹车回滚已完成；本轮不再追加禁用或重复恢复动作。')
+  } else if (shouldRestoreAfterBoot({ recovering, exitClass }) && !crashedLastRun) {
     // 宿主带着嫌疑插件关闭活过了启动 ⇒ 崩溃已过。恢复除首要嫌疑外的全部，
     // 首要嫌疑保持关闭直到人确认。
     deps.warn(`[recency-guard] 上次崩溃已通过阻止加载 ${state.autoDisabled.map((d) => d.name).join(', ')} 恢复。`)

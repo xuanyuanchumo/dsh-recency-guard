@@ -352,6 +352,14 @@ export class Store {
 
   /** 可注入的文本读（T15-02）：只为测试能覆盖 `trimJournalIfNeeded` 的失败分支。 */
   private readonly readText: (path: string) => Promise<string>
+  /**
+   * 只读视图：跨分区快照用它读**别人的**分区。
+   *
+   * 读坏文件时 `noteCorruption()` 会复制 `.corrupt` 并往分区 journal 追加
+   * note —— 那是当前分区启动时应做的事，不是「查看另一个分区」应做的事。
+   * 只读模式下只保留内存中的降级标记，绝不落到对方目录（隔离否定性证据）。
+   */
+  private readonly readOnly: boolean
 
   /**
    * @param profileDir profile 目录
@@ -363,7 +371,7 @@ export class Store {
     profileDir: string,
     partitionKey = 'default',
     backupRootOverride?: string,
-    io?: { readFile?: (path: string) => Promise<string> },
+    io?: { readFile?: (path: string) => Promise<string>; readOnly?: boolean },
   ) {
     this.rootDir = join(profileDir, STATE_DIRNAME)
     this.dir = join(this.rootDir, 'projects', partitionKey)
@@ -374,6 +382,7 @@ export class Store {
     this.backupsDir = resolveBackupsDir(backupRootOverride, this.dir, partitionKey)
     this.backupRootOverride = backupRootOverride ?? ''
     this.readText = io?.readFile ?? ((path) => readFile(path, 'utf8'))
+    this.readOnly = io?.readOnly === true
   }
 
   /** 损坏事实的快照（只读投影：status / 面板用）。 */
@@ -400,6 +409,9 @@ export class Store {
   private noteCorruption(kind: 'state' | 'decision' | 'snapshot', file: string, version: unknown): void {
     this.corruption[kind] = true
     this.corruptionPaths.add(file)
+    // 跨分区只读视图不得在对方目录留下 `.corrupt` 副本或 journal note；
+    // 内存里的降级标记仍保留，供该视图自身的调用方读取。
+    if (this.readOnly) return
     // 先保留现场：未知 schema / 读坏的文件在本次启动随后会被 updateState
     // 覆盖。只报「不覆盖」而实际覆盖，等于把唯一可复核的证据也删掉。
     // 复制而不是改名：原路径仍是宿主期望的文件名，`.corrupt` 只是副本。

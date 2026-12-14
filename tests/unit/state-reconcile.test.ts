@@ -77,6 +77,23 @@ async function main(): Promise<void> {
     // 不补：决策文件缺失/损坏。
     check('missing decision ⇒ no reconcile', reconcileCrashedState(stateOf(), null, true).patch === null)
 
+    // 补账不能改变头号嫌疑：决策顺序 [head, secondary]，state 只剩 secondary。
+    // 旧实现 append 缺失项 ⇒ [secondary, head]；restore 会保留 secondary，
+    // 把真正的 head 放回来 —— 与「首要嫌疑不恢复」不变式相反。
+    const ordered = reconcileCrashedState(
+      stateOf({
+        crashSeq: 1,
+        autoDisabled: [{ name: 'secondary', disabledAt: 't', reason: 'auto-recency', crashSeq: 1 }],
+      }),
+      decisionOf({ disable: ['head', 'secondary'], crashSeq: 1 }),
+      true,
+    )
+    check(
+      '补账保持决策 disable 的顺序（head 在首位）',
+      JSON.stringify(ordered.patch?.autoDisabled.map((d) => d.name)) === '["head","secondary"]',
+      ordered.patch?.autoDisabled.map((d) => d.name),
+    )
+
     // 只丢计数、投影还在 ⇒ 只补计数（不重复添加条目）。
     const onlySeq = reconcileCrashedState(
       stateOf({ crashSeq: 0, autoDisabled: [{ name: 'fi-apply-throw', disabledAt: 't', reason: 'auto-recency', crashSeq: 1 }] }),

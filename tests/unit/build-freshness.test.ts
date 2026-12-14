@@ -103,6 +103,28 @@ check('无源码 ⇒ 给出原因', typeof published.reason === 'string' && publ
 check('无源码 ⇒ 结论为 unknown', freshnessVerdict(published).level === 'unknown')
 check('无源码 ⇒ 指纹仍可算（产物在）', typeof published.revision === 'string' && published.revision.length === 16, published.revision)
 
+// ---------- 无法判定：npm pack 的固定 mtime ----------
+
+const NPM_PACK_MTIME = Date.UTC(1985, 9, 26, 8, 15, 0) / 1000
+
+const npmPublishedRoot = makeRoot({ withSource: false })
+for (const name of ['index.js', 'client.js']) {
+  utimesSync(join(npmPublishedRoot, 'dist', name), NPM_PACK_MTIME, NPM_PACK_MTIME)
+}
+const npmPublished = computeBuildFreshness(npmPublishedRoot)
+check('发布态 npm 固定 mtime ⇒ builtAt=null（不显示 1985）', npmPublished.builtAt === null, npmPublished.builtAt)
+check('发布态 npm 固定 mtime ⇒ 原因说明 mtime 不可用', typeof npmPublished.reason === 'string' && npmPublished.reason.includes('npm'), npmPublished.reason)
+check('发布态 npm 固定 mtime ⇒ 指纹仍然可算', typeof npmPublished.revision === 'string' && npmPublished.revision.length === 16, npmPublished.revision)
+
+const npmSourceRoot = makeRoot({ sourceNewer: true })
+for (const name of ['index.js', 'client.js']) {
+  utimesSync(join(npmSourceRoot, 'dist', name), NPM_PACK_MTIME, NPM_PACK_MTIME)
+}
+const npmSource = computeBuildFreshness(npmSourceRoot)
+check('有源码但产物 mtime 是 npm 哨兵 ⇒ stale=null（不误报过期）', npmSource.stale === null, npmSource)
+check('有源码但产物 mtime 是 npm 哨兵 ⇒ driftMs=null', npmSource.driftMs === null, npmSource.driftMs)
+check('有源码但产物 mtime 是 npm 哨兵 ⇒ 原因说明无法比较', typeof npmSource.reason === 'string' && npmSource.reason.includes('1985'), npmSource.reason)
+
 // ---------- 无法判定：产物缺失 ----------
 
 const noArtifactRoot = makeRoot({ withArtifacts: false })
@@ -128,7 +150,7 @@ check('findPluginRoot(显式 cwd=本仓) 也能找到包根', findPluginRoot(pro
 
 // ---------- 清理 ----------
 
-for (const root of [staleRoot, freshRoot, publishedRoot, noArtifactRoot]) {
+for (const root of [staleRoot, freshRoot, publishedRoot, npmPublishedRoot, npmSourceRoot, noArtifactRoot]) {
   rmSync(root, { recursive: true, force: true })
 }
 

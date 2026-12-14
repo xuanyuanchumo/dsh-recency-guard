@@ -670,3 +670,23 @@ curl -s -o /dev/null -w "%{http_code}" http://127.0.0.1:55312/recency-guard/api/
 > c25 的 `dsh plugin add` 退出码问题与 8.11 同因（`koffi` ignored build scripts），
 > 本轮用 tarball 内容同步后验证包本身可激活；正式发布仍应优先修复安装器或改用不依赖
 > `koffi` 的安装路径。
+
+#### 8.15 cycle-28 审计（2026-12-14）
+
+| 项 | 观测 | 结论 |
+| --- | --- | --- |
+| 静态验证 | `npm run lint` 0；`npm run build` 成功（host 398.0kb / client 355.1kb）；`npm test` **102/102**（Core 50 / Host 11 / Client 30 / Contract 11） | ✅ |
+| npm 固定 mtime | `tests/unit/build-freshness.test.ts`：发布态 `builtAt=null` 且 reason 含 `npm`；有源码但 dist 为 1985 哨兵时 `stale=null`、`driftMs=null`、原因含 `1985` | ✅ TD-36 |
+| 回滚计数收口 | `tests/unit/boot-crashseq-race.test.ts`：`abnormalSeqNext=5` + `rollbackArmed` ⇒ 回滚后 `abnormalExitSeq=0`、`crashSeq=0`、不再调用 `applyAbnormalRecovery`、只保留头号 | ✅ TD-37 |
+| 对账顺序 | `tests/unit/state-reconcile.test.ts`：state `[secondary]` + decision `[head,secondary]` ⇒ 补账后 `["head","secondary"]` | ✅ TD-38 |
+| 跨分区只读 | `tests/host/isolation-journey.test.ts` J9：目标 state 坏 JSON ⇒ viewer 不生成 `.corrupt`、不追加 journal note | ✅ TD-39 |
+| c23 link 真机 | `snapshot` 200：`pluginVersion=0.20.3`、`hostVersion=0.3.0-rc.1`、`capability=25/14`、`gaps=[]`；`buildFreshness={stale:false,builtAt:2026-12-14T06:23:21.017Z,revision:6d170abf0e465ceb}` | ✅ 修复版可激活且源/产物同代 |
+| c25 tarball 真机 | 新包 13 文件 / 364.4kB / shasum `be5bf84…`；同步 tarball 内容后启动：`pluginVersion=0.20.3`、`hostVersion=0.3.0-rc.1`、`capability=25/14`、`gaps=[]`；`buildFreshness={stale:null,builtAt:null,reason:"…npm 打包固定值…"}`；GET `/action/archive` ⇒ 405 | ✅ 包内容可激活；npm 哨兵修复在真实发布形态可见 |
+| 桌面真机 | 重启后宿主 `pid=14304`、3081 监听；journal 写 `dsh 启动 pid=14304` 与 `update dsh-recency-guard 0.20.3 runtime-stamp`；state `bundleStamps['dsh-recency-guard']=0.20.3\|…` | ✅ 新构建随桌面宿主激活 |
+| 桌面全局 auth | 3081 仍未取得桌面 token，未用 401/200 猜测面板路由 | ⏳ 待认证后按 §8.7.7 复验 |
+
+> 本轮桌面 `abnormalExitSeq=5` 是连续三次强制结束旧实例产生**测试现场**（每次
+> 重启被异常终止通道累计）；`crashSeq=0`、`autoDisabled=[dsh-free-search]` 与
+> `bundleStamps` 未被覆盖。它正好触发过本轮的异常通道，但不是产品回归。
+> c25 仍因 `koffi@3.1.1` ignored build scripts 在 `dsh plugin add` 退出 1，
+> 按 tarball 内容同步后验证的是包本身可激活；安装器退出码留作已知宿主/pnpm 边界。

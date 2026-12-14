@@ -52,7 +52,7 @@ export interface BuildFreshness {
   newestSourceAt: string | null
   /** 源码与产物的差值（毫秒）。无法判定时为 null。 */
   driftMs: number | null
-  /** 产物里记录的插件版本（从 dist 的版本常量读取）。 */
+  /** 包清单记录的插件版本（发布纪律保证与产物同版本；不从 dist 里正则捞）。 */
   builtVersion: string | null
   /** 无法判定时的原因（可读）。 */
   reason: string | null
@@ -63,6 +63,17 @@ const SOURCE_DIRS = ['src'] as const
 
 /** 参与指纹的产物文件（相对插件根）。 */
 const ARTIFACTS = ['dist/index.js', 'dist/client.js'] as const
+
+/**
+ * npm pack 的固定 mtime（`1985-10-26T08:15:00.000Z`）。
+ *
+ * npm 为了让 tarball 可复现，会把包内文件 mtime 统一写成这个「DOS 纪元附近」
+ * 的哨兵值。把它当成真实构建时刻会在面板上显示「产物构建于 1985 年」，
+ * 并让 tarball 安装（有源码的 `file:` 解包）被误判为稳定 stale。
+ * 它是**打包工具的元数据**，不是构建事实：遇到就报 `builtAt: null` 并
+ * 降级为无法判定，绝不拿哨兵值做比较。
+ */
+const NPM_PACK_MTIME_MS = Date.UTC(1985, 9, 26, 8, 15, 0)
 
 /** 忽略的目录/文件（构建产物自身、依赖、临时目录）。 */
 const IGNORED_SEGMENTS = new Set([
@@ -225,6 +236,9 @@ export function computeBuildFreshness(pluginRoot?: string): BuildFreshness {
     hashes.length === ARTIFACTS.length
       ? createHash('sha256').update(hashes.join('|')).digest('hex').slice(0, 16)
       : null
+  // npm tarball 的 mtime 是打包工具的固定哨兵值，不是构建事实。
+  // 不能让 1985 年进入 builtAt，也不能拿它和源码 mtime 比出「已过期」。
+  const artifactTimeIsSynthetic = oldestArtifactMs === NPM_PACK_MTIME_MS
 
   const source = newestSourceMtime(root)
   if (source === null) {
@@ -237,11 +251,13 @@ export function computeBuildFreshness(pluginRoot?: string): BuildFreshness {
     return {
       stale: null,
       revision,
-      builtAt: Number.isFinite(oldestArtifactMs) ? new Date(oldestArtifactMs).toISOString() : null,
+      builtAt: Number.isFinite(oldestArtifactMs) && !artifactTimeIsSynthetic ? new Date(oldestArtifactMs).toISOString() : null,
       newestSourceAt: null,
       driftMs: null,
       builtVersion,
-      reason: '无可比对的源码（发布形态只有 dist/）—— 无法判定是否过期',
+      reason: artifactTimeIsSynthetic
+        ? '无可比对的源码（发布形态只有 dist/）；产物 mtime 是 npm 打包固定值，构建时刻不可用'
+        : '无可比对的源码（发布形态只有 dist/）—— 无法判定是否过期',
     }
   }
 
@@ -254,6 +270,20 @@ export function computeBuildFreshness(pluginRoot?: string): BuildFreshness {
       driftMs: null,
       builtVersion,
       reason: '产物缺失（dist/index.js 或 dist/client.js 读不到）—— 无法判定是否过期',
+    }
+  }
+
+  if (artifactTimeIsSynthetic) {
+    // 有源码时也不能用 1985 哨兵和 2026 的源码比：那会稳定地报 stale=true，
+    // 把「mtime 元数据不可用」伪装成「源码更新了」。
+    return {
+      stale: null,
+      revision,
+      builtAt: null,
+      newestSourceAt: new Date(source.mtimeMs).toISOString(),
+      driftMs: null,
+      builtVersion,
+      reason: '产物 mtime 是 npm 打包固定值（1985-10-26T08:15:00Z），无法与源码比较 —— 无法判定是否过期',
     }
   }
 

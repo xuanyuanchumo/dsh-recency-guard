@@ -48,6 +48,7 @@ function deps(store: Store, profileDir: string, overrides: Partial<BootOrchestra
     observeOfficialExperimental: async () => undefined,
     scheduleAutoRestore: () => undefined,
     applyAbnormalRecovery: async () => undefined,
+    executeRollback: async () => undefined,
     ...overrides,
   }
 }
@@ -106,6 +107,56 @@ async function main(): Promise<void> {
       await runBootOrchestration({ ...base, profileDir: profile })
       const state = await store.readState()
       check('recovery boot keeps crashSeq at 1', state.crashSeq === 1, state.crashSeq)
+    } finally {
+      rmSync(profile, { recursive: true, force: true })
+    }
+  }
+
+  console.log('\n== 级联刹车回滚后：abnormalExitSeq 不被启动重写复活 ==')
+  {
+    const profile = mkdtempSync(join(tmpdir(), 'rg-boot-rollback-seq-'))
+    try {
+      const store = new Store(profile, 'part-a')
+      await store.init()
+      // 现场：上一轮异常终止累计到刹车上限，回滚标记已置；
+      // bootMarker 是那个已死进程的，当前启动必须判 abnormal。
+      await store.writeState({
+        bootMarker: { startedAt: '2026-12-01T00:00:00.000Z', pid: 999999 },
+        crashSeq: 4,
+        abnormalExitSeq: 4,
+        rollbackArmed: true,
+        rollbackPrime: 'c',
+        autoDisabled: [
+          { name: 'a', disabledAt: 't', reason: 'auto-recency', crashSeq: 3 },
+          { name: 'b', disabledAt: 't', reason: 'auto-recency', crashSeq: 3 },
+          { name: 'c', disabledAt: 't', reason: 'auto-recency', crashSeq: 4 },
+        ],
+        stabilized: false,
+        restored: [],
+      })
+      let abnormalRecoveryCalls = 0
+      const base = deps(store, profile, {
+        executeRollback: async () => {
+          // 模拟真实 rollbackToPreCrash：只保留头号，并把两条计数都清零。
+          await store.updateState((s) => ({
+            ...s,
+            autoDisabled: s.autoDisabled.filter((d) => d.name === 'c'),
+            rollbackArmed: undefined,
+            rollbackPrime: undefined,
+            crashSeq: 0,
+            abnormalExitSeq: 0,
+          }))
+        },
+        applyAbnormalRecovery: async () => {
+          abnormalRecoveryCalls += 1
+        },
+      })
+      await runBootOrchestration({ ...base })
+      const state = await store.readState()
+      check('回滚后的 abnormalExitSeq 保持清零（不被 abnormalSeqNext=5 写回）', state.abnormalExitSeq === 0, state.abnormalExitSeq)
+      check('回滚后的 crashSeq 保持清零', state.crashSeq === 0, state.crashSeq)
+      check('回滚那一轮不再调用 applyAbnormalRecovery（否则会重新关插件）', abnormalRecoveryCalls === 0, abnormalRecoveryCalls)
+      check('回滚后只保留头号嫌疑关闭', state.autoDisabled.length === 1 && state.autoDisabled[0].name === 'c', state.autoDisabled)
     } finally {
       rmSync(profile, { recursive: true, force: true })
     }

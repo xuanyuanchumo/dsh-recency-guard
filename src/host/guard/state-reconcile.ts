@@ -60,14 +60,28 @@ export function reconcileCrashedState(
   if (missing.length === 0 && !crashSeqLost) return { patch: null, detail: '' }
 
   const crashSeq = Math.max(state.crashSeq, decision.crashSeq ?? 1, 1)
-  const added = missing.map((name) => ({
-    name,
-    disabledAt: now,
-    reason: 'auto-recency' as const,
-    crashSeq,
-  }))
+  const byName = new Map(state.autoDisabled.map((d) => [d.name, d]))
+  const added = new Map(
+    missing.map((name) => [
+      name,
+      {
+        name,
+        disabledAt: now,
+        reason: 'auto-recency' as const,
+        crashSeq,
+      },
+    ]),
+  )
+  // 顺序是**语义**：autoDisabled 的 head 是首要嫌疑（restore/rollback 都保留
+  // auto[0]，不会自动恢复它）。旧实现把缺失项 append 到末尾：state 只剩
+  // [secondary]、决策 disable 是 [head, secondary] 时，补账得到
+  // [secondary, head] —— 下一次恢复会把真正的 head 放回来、把次级留在关闭，
+  // 正好与不变式 1 相反。以决策 disable 的顺序为主序，state 里不在决策中的
+  // 旧条目排在后面（它们不是本轮决策的对象，但不能被静默删除）。
+  const ordered = disable.map((name) => byName.get(name) ?? added.get(name)).filter((d): d is NonNullable<typeof d> => d !== undefined)
+  const extras = state.autoDisabled.filter((d) => !disable.includes(d.name))
   return {
-    patch: { crashSeq, autoDisabled: [...state.autoDisabled, ...added] },
+    patch: { crashSeq, autoDisabled: [...ordered, ...extras] },
     detail:
       `状态对账：决策文件里有 ${disable.length} 个待拦截插件` +
       `${missing.length > 0 ? `，其中 ${missing.join(', ')} 未记入 autoDisabled` : ''}` +

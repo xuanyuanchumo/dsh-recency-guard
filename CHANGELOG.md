@@ -8,7 +8,7 @@
 `docs/agents/design.md` 的各版本章节里；自 0.20.0 起统一收拢到本文件，
 避免「三处版本叙述各说各话」。
 
-## [0.20.3] - 2026-12-13（仓库版；npm 尚未发布）
+## [0.20.3] - 2026-12-14（仓库版；npm 尚未发布）
 
 本轮主题：**结构收口与清单机器门**（审计 cycle-25）。不新增能力，关闭 TD-6
 （分区索引共享读改写窗口），并给社区 manifest 加机器比对；真实 tarball 安装
@@ -33,6 +33,19 @@
 
 ### Fixed
 
+- **cycle-28 审计：npm tarball 不再冒充 1985 年构建**：npm pack 固定把 `dist` 的
+  mtime 写成 `1985-10-26T08:15:00Z`，c25 发布形态实测 `builtAt=1985…`；现在识别
+  该哨兵，`builtAt=null`、`stale=null`，有源码时也不拿 1985 做「旧产物」比较。
+- **cycle-28 审计：回滚后计数不被启动写回**：级联刹车回滚已清零
+  `crashSeq` / `abnormalExitSeq`，但启动收尾又用回滚前算出的 `abnormalSeqNext`
+  覆盖，下一次崩溃立刻再次触发刹车；现在回滚后重读 state，保留回滚写入的计数，
+  并跳过同轮重复恢复/禁用分支。
+- **cycle-28 审计：状态对账保持头号嫌疑顺序**：`reconcileCrashedState` 旧实现把
+  缺失项 append 到末尾，`[secondary]` + decision `[head, secondary]` 得到
+  `[secondary, head]`；现在以决策 disable 为主序合并，保证 head 仍是 `auto[0]`。
+- **cycle-28 审计：跨分区只读视图不再写对方目录**：读目标分区损坏 state 时，
+  `noteCorruption` 会复制 `.corrupt` 并追加 journal note；viewer 改只读模式后
+  只留内存降级标记，J9 断言无写痕迹。
 - **cycle-27 审计：最近备份清单不再显示 `? · ?`**：`Store.listBackups()` 返回的是
   pathSafeName 后的文件名，`formatBackups()` 要的是 `{bundle, writtenAt}`；新增
   `Store.listBackupEntries()` 读取备份文件内的原件，`tool backups` 改用它。
