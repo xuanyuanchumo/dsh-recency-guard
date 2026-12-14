@@ -1,6 +1,6 @@
 # 技术债状态表（v0.20.3）
 
-> 数据来源：`.cycles/tech-debt/` 七条 + v0.19 自查新增四条（TD-8 ~ TD-11）+ v0.20.1 自查新增六条（TD-12 ~ TD-17）+ v0.20.2 审计新增六条（TD-18 ~ TD-23）+ v0.20.3 审计新增四条（TD-24 ~ TD-27）。**本表是结论，不是需求池**：
+> 数据来源：`.cycles/tech-debt/` 七条 + v0.19 自查新增四条（TD-8 ~ TD-11）+ v0.20.1 自查新增六条（TD-12 ~ TD-17）+ v0.20.2 审计新增六条（TD-18 ~ TD-23）+ v0.20.3 审计新增八条（TD-24 ~ TD-31）。**本表是结论，不是需求池**：
 > 每条给出「现象 / 本轮状态 / 证据（file:line 或测试名）/ 剩余风险」。
 > 注：TD-7 是本轮修复「路径逃逸」时**自查登记的新条目**（不是起点六条之一），
 > 一并纳入状态表，避免「修一个缺陷生出一个未登记风险」。
@@ -10,7 +10,7 @@
 > - **部分关闭**：常见失败路径被结构性消灭/收窄，但窗口或结构性问题仍在；
 > - **保留**：本轮有意不做，或不属于本插件（写明理由与触发条件）。
 >
-> 复核日期：2026-12-13（北京时间）。状态以本轮最终代码为准；若代码在本表落盘后继续改动，
+> 复核日期：2026-12-14（北京时间）。状态以本轮最终代码为准；若代码在本表落盘后继续改动，
 > 以 `npm test` 与源码行号为准重核。
 
 ## 1. 总表
@@ -44,6 +44,10 @@
 | **TD-25** | 风险频率比率可越界 | `riskFactors.crashFrequency = suspectHits / observations` 未夹取：journal 轮转把启动 note 裁掉后分母可小于命中数（或同轮重复记 disable），单项可顶穿 0.2 权重，违反「历史频率是最弱信号」的模型假设 | **关闭**（v0.20.3） | [`lifecycle.ts`](../../src/host/core/lifecycle.ts) 先算比率再夹到 `[0,1]`，`NaN`/负值归零；`tests/unit/risk-frequency.test.ts` 新增 9/1、负命中、NaN 三组断言 | 正常输入（命中数 ≤ 启动数）结果逐位不变；夹取只影响病理/裁剪后的计数 |
 | **TD-26** | rescue 分区选择与显式键边界 | 默认分区用 `String(lastSeenAt).localeCompare` 选最近活跃：非 ISO 的历史值（如 `t`）会按字典序排在 ISO 之后，选错分区；显式 `--project <key>` 在索引/引用都缺失但分区目录真实存在时被拒绝，恰好是早期崩溃最需要救援的场景 | **关闭**（v0.20.3） | [`bin/rescue.mjs`](../../bin/rescue.mjs) `readPartitions()` 按 `Date.parse` 降序（不可解析排最后）；`pickPartition()` 对显式 key 增加「目录存在即接受」兜底；`tests/unit/rescue-cli.test.ts` 引用发现 / 孤儿目录 / 不存在键三组断言 | 不可解析时间无法判断先后时按「无证据」排最后；显式 key 兜底只接受 `safePartitionKey` 且目录存在，不猜 label |
 | **TD-27** | 可选 peer 的 `require(esm)` 宿主竞态（Config / dsh-tools） | tarball 装进全新 profile（schemastery 3.20.0 + `cosmokit` ESM）后，宿主内 `createRequire()` 抛 `ERR_REQUIRE_ESM_RACE_CONDITION`；`Config` 退化为纯对象、缺 `~standard.validate`，Cordis 0.3 `resolveConfig` 抛 `TypeError`，插件不激活（c25 真机）。同因 `dsh-tools` 第一次 `require` 失败、第二次成功，`defineToolAvailable` 与真实注册曾自相矛盾 | **关闭**（v0.20.3） | [`index.ts`](../../src/index.ts) 改模块级 `await import('@deepseek-ai/schemastery')`；[`tool-registration.ts`](../../src/host/surface/tool-registration.ts) 改模块级 `await import('@deepseek-ai/dsh-tools')` 并缓存；fallback 增加不可枚举 `~standard.validate`；[`install-resilience.test.ts`](../../tests/contract/install-resilience.test.ts) 新增 standard-schema 断言 + 无 schemastery 临时目录复现 | TLA 要求宿主以原生 ESM `import()` 加载插件（DSH 0.2+ 满足）；fallback 只提供标准 schema 协议，不提供 schemastery 的字段描述/表单元数据（可接受降级）；`dsh-tools` 缺失时工具定义带 `degraded:true` 原样注册 |
+| **TD-28** | `package-lock` 兼容门残留 | `package.json` / `dsh-plugin.json` 已改开放式 `>=0.2.1-rc.5`，但 `package-lock.json` 根节点仍写旧三段上界 `>=0.2.1-rc.5 <0.2.2-0 \|\| … <0.3.0-0`。桌面市场按 lock 里的 engines 判断兼容性，把 0.3.0-rc.1 宿主上的 0.20.3 更新拒绝为 `incompatible-version`；源码 `file:` 安装又以 `dist` 缺失失败 | **关闭**（v0.20.3 收口） | [`package-lock.json`](../../package-lock.json) 根 `engines.dsh` 与 6 个 peer 逐项同步 `package.json`；[`install-resilience.test.ts`](../../tests/contract/install-resilience.test.ts) 新增「lock ↔ package 同值门」+「README 兼容表 ↔ package 同值」+「0.3.0-rc.1 在 includePrerelease 语义下满足下限」；CHANGELOG 与 `verification.md` §8.12/§8.13 记录 | lock 是派生文件，任何后续手改 `package.json` 兼容声明都必须重跑 lock 同步；README 表也是派生物，契约门已钉住；社区工具若只读 lock 而忽略 `dsh-plugin.json`，仍会以 lock 为准。触发条件：升级 peer/engines 时先改 package，再 `npm install --package-lock-only` 或手工同步根节点并跑契约门 |
+| **TD-29** | uniform 贝叶斯权重只换一项 | `bayesRisk({blend:'uniform'})` 旧实现只把 `crashFrequency` 换成 `1/3×E[p]`，`recency` / `experimental` 仍用 `0.5×` / `0.3×`；三项和 >1 后被 `clamp01` 压住，对照读数看起来正常、实际不是等权，且掩盖权重写坏 | **关闭**（v0.20.3 审计） | [`risk-bayes.ts`](../../src/host/risk/risk-bayes.ts) `bayesFactors` 分方案构造：uniform 用 `weights × 未加权因子`（除以 `RISK_WEIGHTS` 还原），默认方案保持逐位不变；[`risk-bayes.test.ts`](../../tests/unit/risk-bayes.test.ts) 新增 uniform 两项因子与「三项和 ≤1」断言 | uniform 只作为对照读数，不参与 `riskScore` 决策；`RISK_WEIGHTS` 若将来改动，除法还原依赖其非零，测试会抓零值/漂移 |
+| **TD-30** | 跨分区视图谎报备份根 | `partition-snapshot.ts` 硬编码 `customRoot:false`、重建目标 Store 时不传 `backupRoot`；配置 `backupRoot` / `RECENCY_GUARD_BACKUP_ROOT` 后，跨分区视图把自定义根显示成分区内默认路径 | **关闭**（v0.20.3 审计） | [`store.ts`](../../src/host/data/store.ts) 暴露构造时 `backupRoot`；[`partition-snapshot.ts`](../../src/host/surface/partition-snapshot.ts) 按同一覆盖重建 Store，并用 `staysInside` 计算 `customRoot`；[`guard-views.ts`](../../src/host/surface/guard-views.ts) 透传实际生效值；`tests/host/isolation-journey.test.ts` J8 覆盖自定义/默认两态 | 跨分区仍是只读投影；`customRoot` 判据与当前分区一致，若未来允许「分区内自定义子目录」需要重新定义语义 |
+| **TD-31** | Windows 盘符路径缺根锚点 | `normalizeWorkspace()` 把 `..` 当作可弹出任意段：`D:/foo/../../bar` 先弹 `foo`、再弹 `d:`，得到相对 `bar` / `../bar`（正确应为 `d:/bar`）；不同工作区可能映射到同一 `projectKey`，破坏隔离判据 | **关闭**（v0.20.3 审计） | [`isolation.ts`](../../src/host/core/isolation.ts) 盘符先剥离为根锚点，根上多余的 `..` 被吸收；`tests/host/isolation-journey.test.ts` J5/J6 增加 5 条边界断言（含 `D:/../bar`、`D:/`、绝对 `/a/../b`） | 盘符相对路径（`D:foo`）按 Windows 语义保留为 `d:foo`，不作为绝对工作区；UNC 路径仍折叠为 POSIX 形态（未在本轮扩展） |
 
 ## 2. 逐条说明（为什么是这个状态）
 
@@ -82,32 +86,47 @@
 
 ### TD-5 · journal 裁剪窗口 —— 关闭（v0.18 轮转根治）
 
-- **已结构性消灭的**：每次 append 都整读整写的丢证据竞态（旧实现约 1/9 复现）——
-  改成真追加后，任何写者都不能用旧快照覆盖别人的新行。
-- **仍在的**：trim 的读→原子写回窗口。缓解：只在 >1000 行触发、异步、持锁；崩溃路径永不 trim。
-- **测试边界**：`journal-append-race.test.ts` 钉住「任何交错都不丢行」；窗口本身需要跨进程时序注入，
-  当前无法自动化覆盖 —— 这是「部分关闭」而非「关闭」的原因。
-- **根治方向**：`journal.<epoch>.jsonl` 分文件（裁剪=删旧文件），或给崩溃路径实现同步 O_EXCL 自旋锁。
+- **修法**：`trimJournalFile()` 不再「锁内读最新 → 原子写回」，改为
+  `renameSync(活动文件 → journal.<epoch>.jsonl)`（元数据操作，无内容读改写），
+  并用 `MAX_ROTATED_FILES=3` 只保留最近三段；读取端 `readMergedJournal(Sync)`
+  按 epoch 升序合并活动文件与轮转段（store / rescue 两套实现由
+  `tests/contract/journal-merge-parity.test.ts` 对拍）。
+- **为什么是结构性消灭**：旧窗口的根因是「读快照 → 写回」之间可能有崩溃路径
+  `appendSync` 的新行；轮转只改文件名、不重写内容，任何交错只有两种落点
+  （行随活动文件一起轮走，或落在轮转后的新活动文件），合并读取都能看到。
+  交错零丢行由 `tests/unit/journal-append-race.test.ts`、
+  `tests/unit/journal-trim-injection.test.ts` 钉住。
+- **剩余风险**：轮转段总量上限 3 份 ×1000 行；超出时删最旧轮转段，可能让
+  `observations` 分母变小的下界（比率偏高，保守方向），不影响崩溃恢复判定。
 
-### TD-6 · 分区索引同步首写窗口 —— 部分关闭
+### TD-6 · 分区索引同步首写窗口 —— 关闭（v0.20.3 结构迁移）
 
-- **已收窄**：boot 期加锁幂等提交；并发实测 4 个真实子进程 × 6 轮全部在场。
-- **仍在的**：`apply()` 的同步首写先于 boot 提交；强杀可丢一条引用（只影响「分区可读性」，
-  不影响守护与恢复判定）。两条路径对同一文件写两次（幂等但多一次 IO）。
-- **根治方向**：每分区一个引用文件 + 读取时合成；需改三个读者并保留旧 `partitions.json` 兼容。
+- **修法**：每个分区写独立的 `<key>.json` 引用文件（`writePartitionRef()`，
+  原子写，只碰自己的键，无共享读改写）；`readPartitionIndex()` 合成
+  旧镜像 ∪ 引用（同键引用覆盖）。`apply()` 只写本分区引用；boot 的
+  `writePartitionIndexLocked()` 在锁内补齐派生镜像并把历史条目迁移为引用。
+  `rescue.mjs` 同口径合成引用，显式键在索引缺失但目录存在时也放行。
+- **为什么不再有同步首写窗口**：原窗口是「`apply()` 先写共享索引、boot 再在
+  锁内提交」之间的丢引用窗口；引用文件不读共享状态，写入即独立可见，
+  不存在「先写后补」的两阶段依赖。并发证据见
+  `tests/host/isolation-parallel.test.ts`（4 个真实子进程 × 6 轮）、
+  `tests/unit/atomic-write.test.ts`（引用独立可读 / 同键覆盖 / 键不符忽略）、
+  `tests/unit/rescue-cli.test.ts`（引用发现 / 孤儿目录）。
+- **剩余风险**：`partitions.json` 降级为派生镜像（供老读者/旧 rescue 兼容）；
+  旧版本若在新版写引用后降级，看不到只存在于引用里的新分区（只影响可读性，
+  不影响守护）。反向升级无影响：新版读旧镜像照常。
 
 ### TD-7 · pathSafeName 指纹碰撞 —— 关闭（v0.18 双管根治）
 
-- **背景**：修「白名单含 `/` ⇒ 路径逃逸」时，`/` 折成 `_` 引入新碰撞
-  （`@scope/pkg` 与真实存在的 `@scope_pkg` 投到同一文件），因此对**被改写的名称**
-  追加原始名的 8 位 sha256 指纹；未改写的名称保持原样（存量文件名不变）。
-- **为什么接受**：触发前提窄（两个名称都含非法字符 + 指纹相撞，≈2.3e-10）；
-  影响面是旁路数据（观测快照/配置备份），不参与关闭决策。
-- **为什么不现在升级**：16 位指纹会让**已写入的文件名再次变化**，存量可读性再断一次；
-  应作为下一次破坏性变更（或「双读单写」迁移）单独做。
-- **可见性替代**：若将来出现两份数据互相串，先查 `pathSafeName(a) === pathSafeName(b)`；
-  更符合本项目纪律的下一步是「写入时目标已存在且 bundle 不同 ⇒ journal 冲突告警」，
-  把静默覆盖变成可见冲突。
+- **修法**：`pathSafeName` 对**被改写的名称**追加原始名的 16 位 sha256 指纹
+  （64 bit，生日碰撞 ≤5.4e-20）；`legacyFingerprintName` + `candidateNames()`
+  做双读迁移——观测快照 `cooccurrence-store.ts` 与备份 `store.ts readBackup`
+  都按三级候选查找，v0.17 的 8 位指纹文件仍可达；下一次覆盖写自动迁到新名。
+- **为什么不是「保留 8 位」**：8 位只有 32 bit，两个都含非法字符的包名在
+  大规模 profile 里碰撞概率不可忽略，且碰撞的后果是观测/备份**静默覆盖**。
+  16 位把概率压到工程上可忽略，双读又避免了「升级即断存量」。
+- **测试**：`tests/unit/path-sanitize.test.ts` TD-7 组（旧名可读、新名 16 位、
+  候选顺序、正常名逐字节不变）。读取双路径永久保留（不批量重命名）。
 
 ### TD-8 · 命令窗口卡片未注册 —— 关闭（v0.19 根治）
 
@@ -155,7 +174,8 @@
 npm test                                                     # 全量（数字以输出为准）
 npx tsx tests/client/poll-adaptive.test.ts                   # TD-2
 npx tsx tests/unit/journal-append-race.test.ts               # TD-5
-npx tsx tests/unit/decision-concurrency.test.ts              # TD-6
+npx tsx tests/host/isolation-parallel.test.ts                # TD-6（4 子进程并发）
+npx tsx tests/unit/atomic-write.test.ts                      # TD-6（引用独立可读）
 npx tsx tests/unit/path-sanitize.test.ts                     # TD-7
 npx tsx tests/unit/observations.test.ts                      # TD-12
 npx tsx tests/unit/snapshot-corruption.test.ts               # TD-14

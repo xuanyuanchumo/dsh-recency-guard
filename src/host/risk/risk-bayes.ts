@@ -64,7 +64,7 @@ import {
   type Metric,
   type MetricMeta,
 } from '../observe/observability.ts'
-import { riskFactors, riskScore, type RiskInput } from '../core/lifecycle.ts'
+import { RISK_WEIGHTS, riskFactors, riskScore, type RiskInput } from '../core/lifecycle.ts'
 
 // ─────────────────────────── 常量与策略 ───────────────────────────
 
@@ -500,11 +500,22 @@ export function bayesRisk(input: BayesRiskInput, now = Date.now()): BayesRisk {
   // factors 直接复用 lifecycle 的实现：任何对 riskScore 的改动都会同时反映到
   // 贝叶斯读数的 recency/experimental 两项上，两边不会各自漂移。
   const factors = riskFactors(input, now)
-  const bayesFactors = {
-    recency: factors.recency,
-    experimental: factors.experimental,
-    crashFrequency: weights.crashFrequency * posterior.mean,
-  }
+  // 默认方案只替换 crashFrequency 一项，另两项**逐位**保留 lifecycle 的贡献。
+  // uniform 方案则必须把三项都按 1/3 重新加权：直接把 factors.recency（已经
+  // 乘过 0.5）塞进来，会让 uniform 实际变成「0.5/0.3/1/3」——三个权重之和
+  // 超过 1，分数被 clamp 掩盖成「看起来正常」，对照读数失去意义。
+  const bayesFactors =
+    blend === 'uniform'
+      ? {
+          recency: weights.recency * (factors.recency / RISK_WEIGHTS.recency),
+          experimental: weights.experimental * (factors.experimental / RISK_WEIGHTS.experimental),
+          crashFrequency: weights.crashFrequency * posterior.mean,
+        }
+      : {
+          recency: factors.recency,
+          experimental: factors.experimental,
+          crashFrequency: weights.crashFrequency * posterior.mean,
+        }
   const bayesScore = clamp01(bayesFactors.recency + bayesFactors.experimental + bayesFactors.crashFrequency)
   // riskScore 用**同一个 now** 求值，保证 delta 只反映模型差异而不是时间抖动。
   const legacy = riskScore(input, now)

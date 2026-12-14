@@ -19,7 +19,7 @@
  * 与 `bayesRisk(...).riskScore` 做**逐位相等**断言：贝叶斯读数可以随便保守，
  * 但它必须把现有评分原样带出来。这条断言是「并行读数」而非「替换」的可执行证据。
  */
-import { riskFactors, riskScore, type RiskInput } from '../../src/host/core/lifecycle.ts'
+import { RISK_WEIGHTS, riskFactors, riskScore, type RiskInput } from '../../src/host/core/lifecycle.ts'
 import {
   BAYES_PRIOR,
   PRIOR_STRENGTH,
@@ -301,6 +301,24 @@ function main() {
     check('默认权重方案是 crashFrequency', r.blend === 'crashFrequency')
     check('默认权重 = 0.5/0.3/0.2（与 lifecycle 一致）', bayesWeights().recency === 0.5 && bayesWeights().experimental === 0.3 && bayesWeights().crashFrequency === 0.2)
     check('uniform 方案三项各 1/3', weightsNormalized(bayesWeights('uniform')) && near(BAYES_UNIFORM_WEIGHTS.recency, 1 / 3, 1e-12))
+    // 回归：uniform 不能只替换 crashFrequency，否则 recency 仍是 0.5×、
+    // experimental 仍是 0.3×，三项权重和超过 1，clamp 会把模型错误藏起来。
+    const uniform = bayesRisk(
+      { ...input({ experimental: true, suspectHits: 2, observations: 5, changeCount: 3 }), blend: 'uniform' },
+      NOW,
+    )
+    const uniformFactors = riskFactors(input({ experimental: true, suspectHits: 2, observations: 5, changeCount: 3 }), NOW)
+    check(
+      'uniform recency = 1/3 × lifecycle 未加权 recency',
+      near(uniform.bayesFactors.recency, (1 / 3) * (uniformFactors.recency / RISK_WEIGHTS.recency), 1e-12),
+      { got: uniform.bayesFactors.recency, want: (1 / 3) * (uniformFactors.recency / RISK_WEIGHTS.recency) },
+    )
+    check(
+      'uniform experimental = 1/3 × lifecycle 未加权 experimental',
+      near(uniform.bayesFactors.experimental, (1 / 3) * (uniformFactors.experimental / RISK_WEIGHTS.experimental), 1e-12),
+      { got: uniform.bayesFactors.experimental, want: (1 / 3) * (uniformFactors.experimental / RISK_WEIGHTS.experimental) },
+    )
+    check('uniform 三项贡献之和不超过 1（不许靠 clamp 掩盖权重写坏）', uniform.bayesFactors.recency + uniform.bayesFactors.experimental + uniform.bayesFactors.crashFrequency <= 1 + 1e-12, uniform.bayesFactors)
     check('分数落在 [0,1]', r.bayesScore >= 0 && r.bayesScore <= 1, r.bayesScore)
     check('delta = bayesScore − riskScore', near(r.delta, r.bayesScore - r.riskScore, 1e-12))
   }

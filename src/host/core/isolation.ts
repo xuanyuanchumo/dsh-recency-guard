@@ -70,12 +70,20 @@ export function normalizeWorkspace(workspace: string): string {
   if (isWindowsDrive) {
     normalized = normalized.toLowerCase()
   }
-  // 解析 . 与 ..，但不改变根目录。
-  const isAbsolute = normalized.startsWith('/')
+  // 解析 . 与 ..，但不改变根目录。盘符先从路径正文剥离，最后再拼回，
+  // 这样 `D:/` 与 `D:` 都不会被拆成「盘符 + 空段」而丢掉根锚点。
+  const drivePrefix = isWindowsDrive ? normalized.slice(0, 2) : null
+  const pathBody = drivePrefix === null ? normalized : normalized.slice(2)
+  // `D:/foo` 是盘符绝对路径；`D:foo` 是「D 盘当前目录」下的相对路径。
+  // 两者都不能把盘符当普通段弹掉，但只有前者有根锚点。
+  const rooted = pathBody.startsWith('/')
+  const isAbsolute = rooted
   const segments: string[] = []
-  for (const segment of normalized.split('/')) {
+  for (const segment of pathBody.split('/')) {
     if (segment === '' || segment === '.') continue
     if (segment === '..') {
+      // 根锚点：`C:/../../x` 仍停在 `C:/x`，不能把还没出现的盘符弹掉，
+      // 更不能把多余的 `..` 留成 `../x`（后者会与相对路径键撞车）。
       if (segments.length > 0 && segments[segments.length - 1] !== '..') segments.pop()
       else if (!isAbsolute) segments.push('..')
       continue
@@ -83,6 +91,10 @@ export function normalizeWorkspace(workspace: string): string {
     segments.push(segment)
   }
   const joined = segments.join('/')
+  if (drivePrefix !== null) {
+    if (!rooted) return `${drivePrefix}${joined}`
+    return joined === '' ? `${drivePrefix}/` : `${drivePrefix}/${joined}`
+  }
   if (isAbsolute) return `/${joined}`
   return joined === '' ? '.' : joined
 }

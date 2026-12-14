@@ -368,17 +368,20 @@ node bin/rescue.mjs status --profile-dir "%USERPROFILE%\.dsh\profiles\desktop"
 
 | 项 | 范围 | 依据 |
 | --- | --- | --- |
-| dsh 宿主 | `>=0.2.1-rc.5 <0.2.2-0 \|\| >=0.2.2-rc.1 <0.2.3-0 \|\| >=0.2.3-rc.1 <0.3.0-0` | [`package.json`](package.json) 的 `engines.dsh` |
+| dsh 宿主 | `>=0.2.1-rc.5`（开放上界，含未来大版本） | [`package.json`](package.json) 的 `engines.dsh`；`dsh-plugin.json` 的 `x-host-compat` 同为 `open-ended` |
 | 开发 / 测试代际 | `0.2.2-rc.1` | `devDependencies` 与 `peerDependencies` 对齐 |
 | `@deepseek-ai/cordis` | `>=4.0.5 <5.0.0` | 宿主实际 `4.1.0`；旧 `~4.0.5` 会被兼容闸门整体拒绝 |
 | 官方包 | 全部 `peerDependencies` + `optional: true` | 缺 `dsh-tools` / `schemastery` 时降级加载，不 require 崩 |
 | 社区 manifest | draft **v0.15**（[`dsh-plugin.json`](dsh-plugin.json)） | 与 dsh 安装契约（`package.json`）并存，不是替换 |
-| Node | 开发与测试环境 `v24.14.0`；`package.json` 未声明 `engines.node` | 不声称未验证的 Node 版本 |
+| Node | 开发与测试环境 `v24.22.3`；`package.json` 未声明 `engines.node` | 不声称未验证的 Node 版本 |
 | 平台 | Windows 真机实测（桌面端 dsh） | Linux / macOS 未做真机崩溃注入验证 —— 未声称 |
 
-> 预发布分支为什么要写显式 `||`：node-semver 只允许「范围里某个比较符与该版本的
-> `major.minor.patch` 元组一致、且自身带预发布标签」时才放行预发布版本。
-> 写成 `>=0.2.1-rc.5 <0.3.0-0` 会**静默排除** `0.2.2-rc.1`，用户安装直接撞 `ERESOLVE`。
+> 为什么可以只写 `>=0.2.1-rc.5`：DSH 的 app-boot 兼容判定用
+> `semver.satisfies(..., { includePrerelease: true })`（源码 `dsh-app-boot` 的
+> `satisfies()`），因此 `0.3.0-rc.1` 这类预发布版本仍落在范围内。若消费方用
+> **不带** `includePrerelease` 的裸 semver 自行判断，预发布版本会被排除；
+> 这类外部工具应以 `dsh-plugin.json` 的 `x-host-compat` 为准，不要只读
+> `engines.dsh`。本项目不设宿主版本上界，未来宿主版本按 fail-soft 降级而非安装时拒绝。
 
 ## 数据文件
 
@@ -413,7 +416,7 @@ npm test                # 分层运行器：Core 50 / Host 11 / Client 30 / Cont
 npm run extract-runtime # Host 层测试前置（runtime/ 缺失时先解出）
 ```
 
-- 当前基线：`npm test` **102/102 通过**、`npx tsc --noEmit` 0 错误（2026-12-13 实测）。
+- 当前基线：`npm test` **102/102 通过**、`npx tsc --noEmit` 0 错误（2026-12-14 实测）。
 - 验证顺序固定：**build → typecheck → lint → test**，全部零错误才算完成。
 - 文档体系与写码纪律见 [`docs/agents/`](docs/agents/README.md)；
   发布 / 升级 / 热重载见 [`docs/agents/update-guide.md`](docs/agents/update-guide.md)。

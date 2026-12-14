@@ -54,6 +54,23 @@
   lockstep peer 范围仍残留 `<0.3.0-0` 三段上界；`file:` / 源码安装读 lock 时
   会被旧门挡住。已与 `package.json` 的开放式下限同步，并新增契约回归门
   （lock 根声明必须与 `package.json` 同值）。
+- **README 兼容表与 semver 语义门**：README 仍写着旧三段上界，与
+  `package.json` 的 `>=0.2.1-rc.5` 不一致；新增契约门同时断言 README 表与
+  `engines.dsh` 同值、当前 `0.3.0-rc.1` 在
+  `includePrerelease:true` 语义下满足开放下限。
+- **Windows 盘符根锚点**：`normalizeWorkspace()` 旧实现把 `..` 当作可弹出
+  任意段，`D:/foo/../../bar` 会得到相对路径 `bar`（正确应为 `d:/bar`），
+  让不同工作区可能落到同一分区键。现在盘符先剥离为根锚点，根上的 `..`
+  被吸收；`tests/host/isolation-journey.test.ts` 增加 5 条边界断言。
+- **uniform 贝叶斯权重**：`bayesRisk(blend:'uniform')` 旧实现只替换
+  `crashFrequency`，`recency` / `experimental` 仍用 0.5 / 0.3 的旧权重，
+  三项和超过 1 后被 clamp 掩盖。现在 uniform 三项都按 1/3 乘**未加权**因子；
+  `tests/unit/risk-bayes.test.ts` 增加两项因子与「三项和 ≤1」回归。
+- **跨分区备份根**：`partition-snapshot.ts` 旧实现硬编码
+  `backupPolicy.customRoot:false`，且重建目标分区 Store 时不传 `backupRoot`；
+  配置了自定义根的环境里，跨分区视图会谎报默认备份路径。现在
+  `GuardViews` 透传实际生效的 `Store.backupRoot`，视图按同一判据计算
+  `customRoot`；`tests/host/isolation-journey.test.ts` J8 覆盖自定义/默认两态。
 
 ### Docs
 

@@ -167,6 +167,8 @@ export class GuardViews extends RecencyFacts {
           versionedBackups: this.config.versionedBackups,
           backupRetain: this.config.backupRetain,
           configEditorAvailable: this.configEditorAvailable,
+          // Store 保存的是构造时实际生效的覆盖值（环境变量已在 index.ts 优先）。
+          backupRoot: this.store.backupRoot,
         },
         selfPackage: {
           version: this.selfPackage.version,

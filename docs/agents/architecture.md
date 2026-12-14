@@ -255,7 +255,7 @@ Q5 两条 FAIL 依据在 v0.20 分别闭环（cycle-18 实测）：
 npx tsc --noEmit                              # 类型
 npm run lint                                  # 未使用导出/参数
 npm run build                                 # 双产物（host + client）
-npm test                                      # 78 个测试，含边界与可空契约
+npm test                                      # 102 个测试文件（以输出为准），含边界与可空契约
 npx tsx tests/contract/client-host-boundary.test.ts   # 单跑边界门
 npx tsx tests/contract/panel-snapshot-nullability.test.ts  # 可空清单门
 npx tsx tests/contract/width-parity.test.ts                # 跨实现宽度对拍

@@ -1,6 +1,7 @@
 import { readPartitionIndex } from '../core/isolation.ts'
 import { Store } from '../data/store.ts'
 import { readHostVersion } from '../core/self-describe.ts'
+import { staysInside } from '../core/path-safe.ts'
 
 /**
  * 跨分区只读快照 —— 数据面 `?partition=` 查询的宿主侧实现（v0.11）。
@@ -27,6 +28,11 @@ export interface PartitionSnapshotInput {
     versionedBackups: boolean
     backupRetain: number
     configEditorAvailable: boolean
+    /**
+     * 备份根覆盖（环境变量优先后的有效值）。跨分区视图必须按**同一规则**
+     * 重建目标分区的 Store，否则备份卡片会把「自定义根」显示成默认路径。
+     */
+    backupRoot?: string
   }
   selfPackage: {
     version: string | null
@@ -63,7 +69,7 @@ export async function buildPartitionSnapshot(
       reason: `未知分区 ${key}（本 profile 只有 ${index.partitions.length} 个分区）`,
     }
   }
-  const viewer = new Store(input.profileDir, key)
+  const viewer = new Store(input.profileDir, key, input.config.backupRoot)
   const [state, journal] = await Promise.all([viewer.readState(), viewer.readJournal(40)])
   const events = journal
     .slice(-40)
@@ -111,7 +117,9 @@ export async function buildPartitionSnapshot(
     backupPolicy: {
       versionedBackups: input.config.versionedBackups,
       retain: input.config.backupRetain,
-      customRoot: false,
+      // 与当前分区同一判据：备份根落在分区目录之外 ⇒ 自定义根。
+      // 旧实现硬编码 false，跨分区查看会谎报「使用默认备份位置」。
+      customRoot: !staysInside(viewer.partitionPath, viewer.backupsRoot),
       root: viewer.backupsRoot,
       configEditorAvailable: input.config.configEditorAvailable,
     },

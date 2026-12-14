@@ -26,6 +26,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { projectKey, normalizeWorkspace, partitionDir, projectLabel, readPartitionIndex } from '../../src/host/core/isolation.ts'
 import { writePointer, pointerPath, readPointer } from '../../src/host/guard/decision.ts'
+import { buildPartitionSnapshot } from '../../src/host/surface/partition-snapshot.ts'
 import { readFileSync, writeFileSync } from 'node:fs'
 
 let failures = 0
@@ -37,7 +38,7 @@ function check(name: string, cond: boolean, detail?: unknown) {
   }
 }
 
-function main() {
+async function main() {
   const profileDir = mkdtempSync(join(tmpdir(), 'rg-isolation-'))
   console.log('\n== J1 不同工作区 ⇒ 不同分区键 ==')
   const workspaceA = 'D:/Projects/Alpha'
@@ -91,6 +92,13 @@ function main() {
     check('末尾分隔符不影响', projectKey('D:/Projects/Alpha/') === projectKey('D:/Projects/Alpha'))
     check('展示名保留原始大小写', projectLabel(upper) === 'Alpha', projectLabel(upper))
     check('规范化结果不含反斜杠', !normalizeWorkspace('D:\\Projects\\Alpha').includes('\\'))
+    // 盘符是根锚点：`D:/foo/../../bar` 必须停在 `d:/bar`，不能把盘符弹掉
+    // 后得到相对路径 `bar`（那会和真正名为 bar 的其它工作区撞键）。
+    check('盘符根锚点吸收多余的 ..', normalizeWorkspace('D:/foo/../../bar') === 'd:/bar', normalizeWorkspace('D:/foo/../../bar'))
+    check('盘符根目录的 .. 不逃出根', normalizeWorkspace('D:/../bar') === 'd:/bar', normalizeWorkspace('D:/../bar'))
+    check('盘符根目录本身规范化带结尾斜杠', normalizeWorkspace('D:/') === 'd:/', normalizeWorkspace('D:/'))
+    check('盘符路径不会退化成相对键', projectKey('D:/foo/../../bar') === projectKey('D:/bar'))
+    check('绝对路径的多余 .. 同样收敛', normalizeWorkspace('/a/../b') === '/b', normalizeWorkspace('/a/../b'))
   }
 
   console.log('\n== J6 不同盘符/不同层级不撞键 ==')
@@ -118,6 +126,41 @@ function main() {
     check('partitionDir 不把非法键拼进真实路径', !partitionDir(profileDir, '../../escape').includes('escape'))
   }
 
+  console.log('\n== J8 跨分区只读视图必须沿用备份根覆盖 ==')
+  {
+    writeFileSync(join(dirA, 'state.json'), JSON.stringify({ schemaVersion: 1, crashSeq: 3 }), 'utf8')
+    const customRoot = mkdtempSync(join(tmpdir(), 'rg-custom-backup-'))
+    const common = {
+      profileDir,
+      profileName: 'isolation-probe',
+      selfPackage: { version: '0.20.3', repositoryUrl: null, issuesUrl: null },
+      buildFreshness: {
+        stale: null,
+        revision: null,
+        builtAt: null,
+        newestSourceAt: null,
+        driftMs: null,
+        builtVersion: null,
+        reason: null,
+      },
+    }
+    const custom = (await buildPartitionSnapshot(
+      {
+        ...common,
+        config: { versionedBackups: true, backupRetain: 5, configEditorAvailable: false, backupRoot: customRoot },
+      },
+      keyA,
+    )) as { backupPolicy?: { customRoot?: boolean; root?: string } }
+    check('自定义备份根在跨分区视图里被标记 customRoot', custom.backupPolicy?.customRoot === true, custom.backupPolicy)
+    check('自定义备份根按目标分区子目录展开', custom.backupPolicy?.root === join(customRoot, keyA), custom.backupPolicy?.root)
+    const fallback = (await buildPartitionSnapshot(
+      { ...common, config: { versionedBackups: true, backupRetain: 5, configEditorAvailable: false } },
+      keyA,
+    )) as { backupPolicy?: { customRoot?: boolean; root?: string } }
+    check('未配置备份根时跨分区视图显示分区内默认路径', fallback.backupPolicy?.customRoot === false && fallback.backupPolicy?.root === join(dirA, 'backups'), fallback.backupPolicy)
+    rmSync(customRoot, { recursive: true, force: true })
+  }
+
   try {
     rmSync(profileDir, { recursive: true, force: true })
   } catch {
@@ -129,4 +172,4 @@ function main() {
   process.exit(failures === 0 ? 0 : 1)
 }
 
-main()
+await main()

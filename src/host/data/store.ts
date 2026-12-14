@@ -316,9 +316,16 @@ export class Store {
   private readonly statePath: string
   private readonly decisionPath: string
   private readonly backupsDir: string
+  /** 备份根覆盖原值（空 = 未覆盖）；跨分区只读视图需要按同一规则重建 Store。 */
+  private readonly backupRootOverride: string
   /** 备份根的绝对路径（面板「备份」卡片展示；v0.9.0 只读暴露）。 */
   get backupsRoot(): string {
     return this.backupsDir
+  }
+
+  /** 构造时传入的备份根覆盖（原样保留，空串表示未覆盖）。 */
+  get backupRoot(): string {
+    return this.backupRootOverride
   }
 
   /**
@@ -365,6 +372,7 @@ export class Store {
     this.statePath = join(this.dir, 'state.json')
     this.decisionPath = join(this.dir, 'decision.json')
     this.backupsDir = resolveBackupsDir(backupRootOverride, this.dir, partitionKey)
+    this.backupRootOverride = backupRootOverride ?? ''
     this.readText = io?.readFile ?? ((path) => readFile(path, 'utf8'))
   }
 

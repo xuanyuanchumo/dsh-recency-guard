@@ -617,7 +617,7 @@ curl -s -o /dev/null -w "%{http_code}" http://127.0.0.1:55312/recency-guard/api/
 | --- | --- | --- |
 | GitHub 源码安装 | desktop 依赖 `github:xuanyuanchumo/dsh-recency-guard`；安装目录有源码/资源但**无 `dist/`**，宿主 import `dist/index.js` 报 `ModuleNotFoundError` | ❌ 源码归档不含 gitignored 的构建产物 |
 | 修复安装 | 改为 `file:D:/Projects/TraeProjects/dsh-recency-guard`；`node_modules/dsh-recency-guard` 为 Junction，`dist/index.js` / `dist/client.js` 均存在；版本 `0.20.3` | ✅ |
-| lock 兼容门 | `package-lock.json` 根 `engines.dsh` 与 4 个 lockstep peer 仍停在旧三段上界 `<0.3.0-0`；`package.json` 已是开放式 `>=0.2.1-rc.5` / peers `>=0.2.2-rc.1` | ❌ 源码 / `file:` 安装会被旧 lock 门挡住 |
+| lock 兼容门 | `package-lock.json` 根 `engines.dsh` 与 6 个 lockstep peer 仍停在旧三段上界 `<0.3.0-0`；`package.json` 已是开放式 `>=0.2.1-rc.5` / peers `>=0.2.2-rc.1` | ❌ 源码 / `file:` 安装会被旧 lock 门挡住 |
 | 修复 | lock 根声明与 `package.json` 同步；`install-resilience.test.ts` 新增 lock ↔ package 逐项同值门；`npm test` **102/102**、`lint` 0、`build` 成功 | ✅ |
 | 宿主兼容 | `dsh plugin --profile desktop list` 不再对 `dsh-recency-guard` 报 incompatible；仅剩 `dsh-ops` / `dsh-mcp-connector` 的既有版本门 | ✅ 当前 0.20.3 通过安装闸门 |
 | 市场更新 | 市场把 `latest` 0.20.0 当更新目标；0.20.0 声明 `<0.3.0-0`，宿主拒绝，市场回滚因依赖是 `file:` 无法按精确版本重建 | ❌ 预期失败；npm 0.20.3 未发布前不要点更新 |
@@ -626,3 +626,26 @@ curl -s -o /dev/null -w "%{http_code}" http://127.0.0.1:55312/recency-guard/api/
 > 本节只证明「安装形态 + 兼容门 + 宿主 CLI 不再报 incompatible」；桌面面板的
 > 认证后数据面尚未逐项复验。市场更新失败是 **npm `latest` 仍为 0.20.0** 与
 > `file:` 依赖不可回滚叠加，不是当前 0.20.3 的运行时缺陷。
+
+#### 8.13 cycle-26 边界修复与真机复验（2026-12-14）
+
+| 项 | 观测 | 结论 |
+| --- | --- | --- |
+| 静态 | `npm run lint` 0；`npm run build` 成功（host 393.6kb / client 355.1kb）；`npm test` **102/102**（Core 50 / Host 11 / Client 30 / Contract 11） | ✅ |
+| 兼容声明门 | `install-resilience` 新增：`engines.dsh` 无 `<`/`||` 上界；`0.3.0-rc.1` 在 `includePrerelease:true` 下满足；README 兼容表与 `engines.dsh` 同值 | ✅ |
+| Windows 盘符根 | `isolation-journey` J5/J6 新增 5 条：`D:/foo/../../bar` ⇒ `d:/bar`、`D:/../bar` ⇒ `d:/bar`、`D:/` ⇒ `d:/`、`projectKey` 不再撞相对键；绝对 `/a/../b` ⇒ `/b` | ✅ 修复有效 |
+| uniform 贝叶斯 | `risk-bayes` 新增 uniform 两项因子断言与「三项和 ≤1」断言，145 条断言 ALL PASS；默认方案逐位不变 | ✅ 修复有效 |
+| 跨分区备份根 | `isolation-journey` J8：自定义 `backupRoot` ⇒ `customRoot:true` 且 `root=<customRoot>/<key>`；未配置 ⇒ `customRoot:false` 且 `root=<partition>/backups` | ✅ 修复有效 |
+| c23 link 数据面 | 宿主 `0.3.0-rc.1`、插件 `0.20.3`、node `v24.22.3`；snapshot/graph/isolation/lifecycle/archives + `?partition=` 共 6 条 GET 全 200；`capability=25/14`、`gaps=[]`；`buildFreshness.stale=false` | ✅ |
+| c23 请求边界 | GET `/action/archive` → **405** `{"ok":false,"reason":"动作路由只接受 POST（收到 GET）"}`；空体 POST archive 按既有语义执行并返回 `ok:true`（面板按钮形态） | ✅ 方法守卫有效；空体语义为设计允许 |
+| c25 tarball 安装 | `npm pack` 13 文件（361.4 kB，shasum `6f038a11…`）；`dsh plugin add <tgz>` 落盘 0.20.3，但 pnpm 因 `koffi@3.1.1` ignored build scripts 返回 exit 1，未自动写入 bundles | ⚠️ 装机成功、命令退出码受第三方脚本影响（与 8.11 同因） |
+| c25 手动启用 | 将 `dsh-recency-guard` 加入 `dsh.profile.bundles` 后重启；snapshot 200、`pluginVersion=0.20.3`、`hostVersion=0.3.0-rc.1`、`capability=25/14`、`gaps=[]`、`buildFreshness.stale=null`（发布形态正常） | ✅ 包内容可激活 |
+| 桌面真机重启 | 关闭旧桌面主进程（PID 16616）并启动新实例；新宿主 PID 2464；`state.bootMarker={pid:2464,startedAt:…04:56:38Z}`；journal 出现 `dsh 启动 pid=2464` 与 `update dsh-recency-guard 0.20.3 runtime-stamp`；`partitions.json` / 分区引用目录 mtime 同步刷新 | ✅ 桌面插件已激活并观察到本版产物变化 |
+| 桌面历史数据 | `autoDisabled=[dsh-free-search]` 保留；`crashSeq=0`；强制重启被记为异常终止 2 轮（测试现场），`crashedRun=false` | ✅ 历史状态未被覆盖；测试副作用如实记录 |
+| 桌面 HTTP 面板 | 3081 仍有全局 web auth，未取得桌面 token；本轮不以 401/200 猜测路由，面板交互仍待认证后按 §8.7.7 复验 | ⏳ 未验收 |
+| 桌面 profile 管理 | `dsh plugin --profile desktop list` 仍不列 `dsh-recency-guard`（`pnpm-lock.yaml` 无该条），但 bundles + node_modules Junction 足以激活；市场无法按精确版本回滚 | ⚠️ 已知生命周期缺口，不影响当前运行 |
+
+> 本轮 c23 的 `POST /action/archive` 是在沙箱内验证动作语义；它按面板空体按钮
+> 路径执行了一次归档，属于预期行为，不是误触发。桌面强制重启产生的
+> `crash-detected` 是测试现场，不是产品回归；真实崩溃检测已在既有
+> `fault-injection` 与 `boot-crashseq` 测试覆盖。
