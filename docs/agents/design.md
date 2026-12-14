@@ -694,6 +694,12 @@ if (shouldRestoreAfterBoot({ recovering, exitClass }) && !crashedLastRun) { … 
 才能暴露**（要多轮崩溃 + 人工观察）。抽出后 5 条单测就能钉住
 （干净退出才恢复；异常终止 / 并发 / 热重载都不恢复）。
 
+**cycle-28 补（TD-40）**：`exitClass==='abnormal'` 必须排在 `recovering` 之前。
+`recovering` 只回答「名单里有被关的插件」，不回答「上一轮是否干净退出」：
+旧顺序让「关 1 个 → 又异常终止」永久停在 hold，`abnormalExitSeq` 涨到刹车阈值
+也不置 `rollbackArmed`。现在异常终止仍走 `applyAbnormalRecovery` 升级/刹车；
+哨兵通道则由 `crashedLastRun` 优先 hold，不把两份证据混成一份。
+
 ### 15.4 探活语义：`EPERM` 必须算「活着」
 
 `pidAlive` 用 `process.kill(pid, 0)`（信号 0 不发送信号，只做存在性与权限检查）：

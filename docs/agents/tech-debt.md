@@ -1,6 +1,6 @@
 # 技术债状态表（v0.20.3）
 
-> 数据来源：`.cycles/tech-debt/` 七条 + v0.19 自查新增四条（TD-8 ~ TD-11）+ v0.20.1 自查新增六条（TD-12 ~ TD-17）+ v0.20.2 审计新增六条（TD-18 ~ TD-23）+ v0.20.3 审计新增八条（TD-24 ~ TD-31）+ cycle-27 审计新增四条（TD-32 ~ TD-35）+ cycle-28 审计新增四条（TD-36 ~ TD-39）。**本表是结论，不是需求池**：
+> 数据来源：`.cycles/tech-debt/` 七条 + v0.19 自查新增四条（TD-8 ~ TD-11）+ v0.20.1 自查新增六条（TD-12 ~ TD-17）+ v0.20.2 审计新增六条（TD-18 ~ TD-23）+ v0.20.3 审计新增八条（TD-24 ~ TD-31）+ cycle-27 审计新增四条（TD-32 ~ TD-35）+ cycle-28 审计新增五条（TD-36 ~ TD-40）。**本表是结论，不是需求池**：
 > 每条给出「现象 / 本轮状态 / 证据（file:line 或测试名）/ 剩余风险」。
 > 注：TD-7 是本轮修复「路径逃逸」时**自查登记的新条目**（不是起点六条之一），
 > 一并纳入状态表，避免「修一个缺陷生出一个未登记风险」。
@@ -56,6 +56,7 @@
 | **TD-37** | 级联刹车回滚后计数被启动写回 | `boot-orchestration` 先算 `abnormalSeqNext`，执行 `rollbackToPreCrash`（清零 crashSeq/abnormalExitSeq），随后启动统一写 state 时又把回滚前的 `abnormalSeqNext` 写回；下一次崩溃立刻再次触发刹车。回滚后的 `recovering` 也用的是回滚前旧名单 | **关闭**（cycle-28 审计） | [`boot-orchestration.ts`](../../src/host/guard/boot-orchestration.ts) 回滚后重读 state，`rollbackDone` 时保留回滚写入的计数；后续恢复/异常分支跳过重复动作；`tests/unit/boot-crashseq-race.test.ts` 用 `abnormalSeqNext=5` + 回滚标记断言最终 `abnormalExitSeq=0`、不再调用 `applyAbnormalRecovery` | 回滚本身抛错仍走启动外层降级（状态可能停在中间）；同一毫秒的并发崩溃写入仍以 state 锁/GUARD 路径的既有边界为准 |
 | **TD-38** | 对账补 `autoDisabled` 改变头号嫌疑顺序 | `reconcileCrashedState` 把缺失项 append 到末尾：decision `disable=[head,secondary]`、state 只剩 `[secondary]` ⇒ 得到 `[secondary,head]`；`restoreDisabledExceptPrime` 取 `auto[0]` 作首要嫌疑，会把真正的 head 放回来、把次级继续关着，违背「首要嫌疑不恢复」 | **关闭**（cycle-28 审计） | [`state-reconcile.ts`](../../src/host/guard/state-reconcile.ts) 以决策 `disable` 为主序合并，state 中不在决策里的旧条目排后且不删除；`tests/unit/state-reconcile.test.ts` 断言补账后顺序为 `["head","secondary"]` | 决策文件若被手改成重复名字会保留重复；state 旧条目顺序不保证时间序（它们不是本轮决策对象） |
 | **TD-39** | 跨分区只读视图会改对方目录 | `buildPartitionSnapshot` 用普通 Store 读目标分区；目标 state 损坏时 `noteCorruption()` 会在**对方**目录复制 `.corrupt` 并追加 journal note —— 「只读观察」实际产生写痕迹，破坏隔离否定性证据 | **关闭**（cycle-28 审计） | [`store.ts`](../../src/host/data/store.ts) 增加只读构造选项，`noteCorruption()` 在只读模式只留内存降级标记；[`partition-snapshot.ts`](../../src/host/surface/partition-snapshot.ts) 以 `{readOnly:true}` 重建 viewer；`tests/host/isolation-journey.test.ts` J9 断言无 `.corrupt`、无 journal note | 只读视图不展示目标分区 corrupt 标记（当前字段未投影）；坏 state 仍按空态读，需后续把 corruption 只读投影进跨分区视图 |
+| **TD-40** | 已有隔离的异常终止永远不再升级 | boot 恢复分支先判 `recovering` 再判 `exitClass==='abnormal'`：一旦 `autoDisabled` 非空，异常终止只累加 `abnormalExitSeq`、永不调用 `applyAbnormalRecovery`。真机现场 `abnormalExitSeq=5`（已越刹车阈值）仍 `rollbackArmed=false`、`autoDisabled` 只有 1 个、`lastRecoveryVerdict` 停在旧轮 | **关闭**（cycle-28 审计） | [`boot-orchestration.ts`](../../src/host/guard/boot-orchestration.ts) 把 `exitClass==='abnormal'` 分支移到 `recovering` 之前：有名单只说明「已隔离过一个」，不说明「崩溃已过」；哨兵通道仍由 `crashedLastRun` 优先 hold；`boot-crashseq-race.test.ts` 断言 seq 2→3 仍调用升级（stub 收到 3）、且不触发自动恢复 | 自动关闭名单后若用户连续强杀，仍会在第 2 轮概率性升级（原有 abnormal 通道证据纪律）；本修复只恢复「不永久停住」，不改变概率阈值 |
 
 ## 2. 逐条说明（为什么是这个状态）
 

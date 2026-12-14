@@ -230,12 +230,19 @@ export async function runBootOrchestration(deps: BootOrchestrationDeps): Promise
     // 首要嫌疑保持关闭直到人确认。
     deps.warn(`[recency-guard] 上次崩溃已通过阻止加载 ${state.autoDisabled.map((d) => d.name).join(', ')} 恢复。`)
     deps.scheduleAutoRestore()
+  } else if (exitClass === 'abnormal') {
+    // 异常终止通道**没有哨兵决策**：上一轮进程死得连决策都没发布，本轮必须
+    // 由 boot 补做升级。不能因为 autoDisabled 里已有插件就一律 hold ——
+    // 旧分支先命中 `recovering`，于是「关 1 个 → 又异常终止」以后永远不再
+    // 升级，abnormalExitSeq 累到刹车阈值也不置 rollbackArmed，真机表现为
+    // abnormalExitSeq=5、autoDisabled 仍只有 1 个、lastRecoveryVerdict 停在旧轮。
+    // 顺序必须让 abnormal 先于 recovering：有名单只说明「已隔离过一个」，
+    // 不说明「崩溃已过」；继续升级/到顶回滚才是这条通道的契约。
+    await deps.applyAbnormalRecovery(abnormalSeqNext)
   } else if (recovering) {
-    // 仍在崩溃循环里（哨兵在 / 上一轮异常终止 / 并发实例语义不明）：
+    // 仍在崩溃循环里（哨兵在 / 并发实例语义不明）：
     // 决策保持原样，恢复会把嫌疑插件重新放进来、把崩溃直接带回来。
     deps.warn(`[recency-guard] ${holdReason({ crashedLastRun, exitClass, abnormalSeqNext })}，保持嫌疑插件关闭。`)
-  } else if (exitClass === 'abnormal') {
-    await deps.applyAbnormalRecovery(abnormalSeqNext)
   } else {
     // 干净启动：崩溃计数归零 —— 但**只在它没被本轮崩溃改过时**。
     //

@@ -13,7 +13,9 @@
  *
  * 修法：归零改成 CAS（只在与本轮启动时读到的一致时归零）。本文件钉住：
  * 1. 崩溃在 boot 期间落地 ⇒ 计数不被归零；
- * 2. 真正的干净启动（无新崩溃）⇒ 计数仍照常归零（不要为了修竞态把功能关掉）。
+ * 2. 真正的干净启动（无新崩溃）⇒ 计数仍照常归零（不要为了修竞态把功能关掉）；
+ * 3. cycle-28：级联刹车回滚后计数不被启动重写复活；
+ * 4. cycle-28：已有隔离时异常终止仍必须升级（TD-40），不能永远 hold。
  */
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -157,6 +159,42 @@ async function main(): Promise<void> {
       check('回滚后的 crashSeq 保持清零', state.crashSeq === 0, state.crashSeq)
       check('回滚那一轮不再调用 applyAbnormalRecovery（否则会重新关插件）', abnormalRecoveryCalls === 0, abnormalRecoveryCalls)
       check('回滚后只保留头号嫌疑关闭', state.autoDisabled.length === 1 && state.autoDisabled[0].name === 'c', state.autoDisabled)
+    } finally {
+      rmSync(profile, { recursive: true, force: true })
+    }
+  }
+
+  console.log('\n== 已有隔离的异常终止：仍要升级，不能永远 hold ==')
+  {
+    const profile = mkdtempSync(join(tmpdir(), 'rg-boot-abnormal-escalate-'))
+    try {
+      const store = new Store(profile, 'part-a')
+      await store.init()
+      // 现场：上一轮已自动关了 a，随后仍异常终止；本轮 abnormalSeq 从 2→3。
+      // 旧分支先命中 recovering，会把 applyAbnormalRecovery 永久跳过：
+      // abnormalExitSeq 只涨不升级，到刹车阈值也不置 rollbackArmed。
+      await store.writeState({
+        bootMarker: { startedAt: '2026-12-01T00:00:00.000Z', pid: 999999 },
+        crashSeq: 0,
+        abnormalExitSeq: 2,
+        autoDisabled: [{ name: 'a', disabledAt: 't', reason: 'auto-recency', crashSeq: 2 }],
+        stabilized: false,
+        restored: [],
+      })
+      let abnormalSeqArg = -1
+      let autoRestoreCalls = 0
+      await runBootOrchestration(
+        deps(store, profile, {
+          applyAbnormalRecovery: async (next) => {
+            abnormalSeqArg = next
+          },
+          scheduleAutoRestore: () => {
+            autoRestoreCalls += 1
+          },
+        }),
+      )
+      check('已有隔离时异常终止仍调用升级（nextSeq=3）', abnormalSeqArg === 3, abnormalSeqArg)
+      check('异常终止不触发自动恢复（隔离必须保留）', autoRestoreCalls === 0, autoRestoreCalls)
     } finally {
       rmSync(profile, { recursive: true, force: true })
     }

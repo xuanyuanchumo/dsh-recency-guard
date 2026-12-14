@@ -43,6 +43,11 @@
 - **cycle-28 审计：状态对账保持头号嫌疑顺序**：`reconcileCrashedState` 旧实现把
   缺失项 append 到末尾，`[secondary]` + decision `[head, secondary]` 得到
   `[secondary, head]`；现在以决策 disable 为主序合并，保证 head 仍是 `auto[0]`。
+- **cycle-28 审计：已有隔离的异常终止不再永远 hold**：恢复分支先判
+  `recovering`，一旦 `autoDisabled` 非空就跳过 `applyAbnormalRecovery`；
+  `abnormalExitSeq=5` 已越刹车阈值仍不置 `rollbackArmed`。现在异常终止分支优先：
+  有名单只说明「已隔离过一个」，不说明「崩溃已过」，继续升级/到顶回滚；
+  哨兵通道仍由 `crashedLastRun` 优先 hold。
 - **cycle-28 审计：跨分区只读视图不再写对方目录**：读目标分区损坏 state 时，
   `noteCorruption` 会复制 `.corrupt` 并追加 journal note；viewer 改只读模式后
   只留内存降级标记，J9 断言无写痕迹。
