@@ -196,13 +196,17 @@ async function main() {
       await copyFile(distPath, join(tempDir, 'index.js'))
       // 临时目录没有 package.json 时 Node 会把 .js 当 CJS，TLA 无法解析。
       await writeFile(join(tempDir, 'package.json'), '{"type":"module"}')
-      // atomic-write 是真实 dependency（会随安装落盘），复制它；schemastery 不复制，
+      // atomic-write 是真实 dependency（会随安装落盘），复制它；它的 peer
+      // `dsh-error`（0.3.0-rc.2 起）同样要复制，否则模拟环境里连 atomic-write
+      // 自己都 import 失败，测到的就不是「schemastery 缺失」。schemastery 不复制，
       // 以验证可选 peer 缺失时的 fallback。
-      await cp(
-        join(projectRoot, 'node_modules', '@deepseek-ai', 'dsh-atomic-write'),
-        join(tempDir, 'node_modules', '@deepseek-ai', 'dsh-atomic-write'),
-        { recursive: true },
-      )
+      for (const name of ['dsh-atomic-write', 'dsh-error']) {
+        await cp(
+          join(projectRoot, 'node_modules', '@deepseek-ai', name),
+          join(tempDir, 'node_modules', '@deepseek-ai', name),
+          { recursive: true },
+        )
+      }
       const mod = (await import(pathToFileURL(join(tempDir, 'index.js')).href)) as { Config?: Record<string, unknown> }
       const config = mod.Config as Record<string, unknown> | undefined
       const std = config?.['~standard'] as { validate?: (value: unknown) => { value?: Record<string, unknown>; issues?: unknown[] } } | undefined

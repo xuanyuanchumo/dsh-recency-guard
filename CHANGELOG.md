@@ -27,6 +27,16 @@
   `--notes` 从 CHANGELOG 抽出 Release body。`npm run release:check` 可直接跑。
 - **`docs/agents/ci-cd.md`**：两条流水线、`NPM_TOKEN` Secret、tag 发版步骤、失败排障
   （EOTP / 403 覆盖 / provenance）与回滚口径。
+- **`scripts/ci-runtime.mjs`**：CI 没有 DSH 桌面安装，从 npm 拉公开的
+  `@deepseek-ai/dsh@0.3.0-rc.2` 到 `runtime/dsh`，再装最小 harness 并扁平化，
+  让 Host / Contract 层（含故障注入）在托管 runner 上**真跑**而不是跳过。
+- **宿主开发依赖对齐 0.3.0-rc.2**：`@deepseek-ai/dsh-*` 全部从 0.2.2-rc.1 升到
+  0.3.0-rc.2，cordis 4.2.0 / cordis-plugin-{loader,include,timer} 1.2/1.2/1.3、
+  schemastery 3.20.0；补 `dsh-error` / `dsh-hmr` / `dsh-home-paths` 等 0.3.0
+  新增 peer。`npm ci` 在干净树上可复现，102/102 在 rc.2 运行时下通过。
+- **降级注册的直断言**：`tool.test.ts` 新增「tool.degraded !== true」。此前少装一个
+  peer 会让 `defineTool` 解析失败、静默走降级注册（schema 变空），后续断言只报
+  「actions 为空」，根因被掩盖。
 
 - **每分区引用文件**：`.recency-guard/partitions/<key>.json`（16 位 hex 文件名 +
   原子写）；`apply()` 只写本分区引用，`partitions.json` 降级为派生镜像；

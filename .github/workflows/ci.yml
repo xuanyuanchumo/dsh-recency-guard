@@ -48,6 +48,11 @@ jobs:
       - name: 构建双产物
         run: npm run build
 
+      - name: 真实宿主运行时（Host / Contract 层前置）
+        run: node scripts/ci-runtime.mjs
+        env:
+          DSH_RUNTIME_VERSION: '0.3.0-rc.2'
+
       - name: 全量测试
         run: npm test
 

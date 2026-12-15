@@ -21,7 +21,7 @@ dsh-recency-guard 是 DeepSeek Harness 的**插件崩溃恢复守护**：记录�
 | [verification.md](./verification.md) | 验证手册：静态 / 沙箱 / 路由 / 用户旅程 / 对抗五层，全部可复现判据 | 声称"能用 / 能防崩溃"之前必读 |
 | [update-guide.md](./update-guide.md) | 发布与升级：版本四锚点顺序、npm publish、桌面端更新、热重载边界、更新后最小验证 | 发布 / 更新安装时 |
 | [ci-cd.md](./ci-cd.md) | GitHub Actions 两条流水线（CI / Release）、`NPM_TOKEN` Secret、tag 发版步骤、失败排障与回滚口径 | 发版 / 改流水线 / 排查 Actions 失败 |
-| [tech-debt.md](./tech-debt.md) | **技术债状态表**：`.cycles/tech-debt/` 原有条目 + 后续自查新增（TD-8 ~ TD-46）的「现象 / 本轮状态 / 证据 / 剩余风险」；关闭·部分关闭·保留的口径 | 每轮收口 / 评审技术债时 |
+| [tech-debt.md](./tech-debt.md) | **技术债状态表**：`.cycles/tech-debt/` 原有条目 + 后续自查新增（TD-8 ~ TD-47）的「现象 / 本轮状态 / 证据 / 剩余风险」；关闭·部分关闭·保留的口径 | 每轮收口 / 评审技术债时 |
 | [../research/](../research/) | 研究文档基座（十篇）：中文思维映射、数学模型、数据结构选型、语言范式、验证体系、应用泛化、迭代计划、候选方向评审、四方向合流、参考插件研究 | 做设计决策 / 评审候选方案前 |
 
 ### 2.1 研究文档与实现的关系（v0.13 起）

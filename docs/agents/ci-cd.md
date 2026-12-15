@@ -15,6 +15,15 @@
 为什么只在 `windows-latest` 跑：README 明确写的是「Windows 真机实测，Linux / macOS 未验证」。
 用 ubuntu 跑绿会制造一个项目自己不敢承诺的平台结论；Node 22 对齐开发机、24 对齐宿主运行时（`v24.22.3`）。
 
+Host / Contract 层需要 `runtime/`（真实宿主清单与 harness 包）。托管 runner 上没有 DSH 桌面安装，
+所以流水线在测试前跑 `node scripts/ci-runtime.mjs`：从 npm 拉 `@deepseek-ai/dsh@0.3.0-rc.2`
+（公开包）解到 `runtime/dsh`，再装最小 harness（cordis / loader / app-boot / schemastery 等）
+并做扁平化 junction。**不是跳过 Host 层**——`npm test` 仍是完整的 102 个文件，包括故障注入。
+升级宿主时改 `DSH_RUNTIME_VERSION`（以及 package.json 里对齐的 devDependencies）即可。
+
+`ci-runtime.mjs` 只装白名单：完整 `@deepseek-ai/dsh` 的依赖里有未发布包
+（如 `@deepseek-ai/dsh-llm-mock-server@0.3.0-rc.2`），直接 `npm install` 会 ETARGET。
+
 为什么 CI 里还要跑 `release-check`：版本号在 `package.json` / `package-lock.json`（两处）/ `dsh-plugin.json` /
 `CHANGELOG.md` / README 兼容表共五个落点，历史上真的漂移过（TD-28、TD-46）。这条门把五个落点折成一次断言：
 
@@ -93,7 +102,7 @@ gh workflow run release.yml --ref vx.y.z -f dry_run=true
 | `--provenance` 报 `id-token` / sigstore 错误 | 仓库转私有，或缺少 `id-token: write` | 私有仓库去掉 `--provenance`；权限块不要删 |
 | `tag 版本与 package.version 同值` FAIL | tag 与包版本不一致 | 删 tag（`git tag -d` + `git push origin :vx`）后按正确版本重打；不要靠改 tag 绕过 |
 | registry 3 分钟仍不可见 | npm 侧同步延迟 | 流水线会失败在「等 registry 可见」；先用 `npm view` 复核，确认已上架可重跑 Release（会跳过 publish 之后的步骤？不会——重跑会撞「已存在」，改用 `gh release create` 手动补 Release） |
-| CI 在干净 runner 上挂某个测试 | 测试依赖了本机路径 / 沙箱 / 宿主 | 把它改成「缺环境就显式 NOTE 退化」，不要伪装通过；参考 `install-resilience.test.ts` 的 sb-rg-c11 分支 |
+| CI 在干净 runner 上挂某个测试 | 测试依赖了本机路径 / 沙箱 / 宿主 | 优先把环境**造出来**（如 `scripts/ci-runtime.mjs` 装真实宿主）；确实只能在本机验的层，显式标注并说明「CI 未覆盖」，不要伪装通过 |
 
 **发布后的文档收口**：npm 上的 shasum、发布日期属于「发布后才存在的事实」。发布成功后把 README 顶部
 「未发布」注记、版本记录表、CHANGELOG 标题里的「npm 尚未发布」一并改掉，再提交一次 `docs(release): x.y.z`。

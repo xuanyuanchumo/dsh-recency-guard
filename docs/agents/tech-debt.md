@@ -1,6 +1,6 @@
 # 技术债状态表（v0.20.3）
 
-> 数据来源：`.cycles/tech-debt/` 七条 + v0.19 自查新增四条（TD-8 ~ TD-11）+ v0.20.1 自查新增六条（TD-12 ~ TD-17）+ v0.20.2 审计新增六条（TD-18 ~ TD-23）+ v0.20.3 审计新增八条（TD-24 ~ TD-31）+ cycle-27 审计新增四条（TD-32 ~ TD-35）+ cycle-28 审计新增五条（TD-36 ~ TD-40）+ cycle-29 审计新增六条（TD-41 ~ TD-46）。**本表是结论，不是需求池**：
+> 数据来源：`.cycles/tech-debt/` 七条 + v0.19 自查新增四条（TD-8 ~ TD-11）+ v0.20.1 自查新增六条（TD-12 ~ TD-17）+ v0.20.2 审计新增六条（TD-18 ~ TD-23）+ v0.20.3 审计新增八条（TD-24 ~ TD-31）+ cycle-27 审计新增四条（TD-32 ~ TD-35）+ cycle-28 审计新增五条（TD-36 ~ TD-40）+ cycle-29/30 审计新增七条（TD-41 ~ TD-47）。**本表是结论，不是需求池**：
 > 每条给出「现象 / 本轮状态 / 证据（file:line 或测试名）/ 剩余风险」。
 > 注：TD-7 是本轮修复「路径逃逸」时**自查登记的新条目**（不是起点六条之一），
 > 一并纳入状态表，避免「修一个缺陷生出一个未登记风险」。
@@ -63,6 +63,7 @@
 | **TD-44** | dev 依赖的 React 类型落后于宿主运行时 | 宿主 0.2.3+ 的客户端运行时是 React 19，插件 dev 依赖仍钉 `react@18.3` / `@types/react@18.3`：类型面与真实运行时不同代，React 19 移除/改型的 API 在编译期不会被发现（客户端只经模块表取宿主 React，不会打包第二份） | **关闭**（cycle-29 审计） | [`package.json`](../../package.json) dev 依赖升到 `react@^19.3.1` / `@types/react@^19.3`；`npm run lint` / `npm run build` / 全量测试在 React 19 类型下零改动通过（客户端只用 hooks，无 `ReactDOM` / `findDOMNode` / `defaultProps`） | 只对齐类型与运行时大版本，不引入 React 19 新 API（`use`/Actions）；旧宿主（0.2.1）若仍是 React 18 运行时，hooks 子集仍兼容 —— 真正的不兼容面需要等客户端用到 19 专属 API 时再评估 |
 | **TD-45** | 环境性退出与插件崩溃在退出码上不可区分 | 真机现场：旧宿主被强杀后留下 `~/.dsh/env/.dsh-env.owner`（pid 已不存在），`dsh-env-general` 以 `E_STATE_LOCKED` 让宿主连续 3 次 `exit 1`。本插件只能看到退出码，把这 3 次计入 `crashSeq` 并把「最近更新」的 `@linxin666/dsh-client-ui-skill-explorer` 推成头号嫌疑（`lastRecoveryVerdict.act=true`）；若再来一次崩溃，概率证据会按阈值关闭这个无辜插件 | **保留**（影响可控，按右列处置） | 面板/工具文案已把证据标成「相关非因果」且 `evidence:'probabilistic'`；真机排障顺序固定为「先看宿主 `crash-*-host.log` 的 `fatal load failure`，再决定是否让守护恢复」；`verification.md` §8.16 记录本次现场与「先核验 pid 已退出、再删 marker」的安全顺序 | 不采用「短命启动（<15s）不计入升级」：真实插件在启动早期崩溃正是本插件最该抓的形态，用时长阈值会把主场景一起放过。可评估的后续方向是从宿主导出结构化启动失败原因（需宿主 API），而不是在本插件里猜日志格式 |
 | **TD-46** | npm `latest` 仍是带旧上界的 0.20.0 | 仓库已把 `engines.dsh` 改为开放下限并连过多轮沙箱，但 `npm view dsh-recency-guard` 的 `latest` 仍是 **0.20.0**；市场按 `latest` 安装时读到的还是三段上界，于是 0.3.0-rc.x 宿主照样被拒绝。本轮 `npm whoami` 返回 401，本机没有发布凭证 | **外部阻塞**（待凭证） | `verification.md` §8.16「分发面」记录 `latest=0.20.0` 与 401 现场；本地 0.20.3 tarball 已实测可激活（c29） | 发布属不可替代的人工动作（需 `npm login` + 2FA）：发布后还要重建市场条目/Release，否则用户仍可能装到 0.20.0。在发布前，受影响用户只能改用 `file:` / tarball 安装 |
+| **TD-47** | 开发依赖停在旧宿主代际，CI 曝光后才修正 | `@deepseek-ai/dsh-*` 全部钉在 0.2.2-rc.1，本机 `runtime/` 恰好也是 0.2.2，于是「测试代际 = 装机代际」门一直是绿的；宿主升到 0.3.0-rc.2 后，在干净 runner 上同一道门立刻失败。修依赖时又发现：少装 `dsh-error` 等 0.3.0 新增 peer 会让 `defineTool` 解析失败并**静默走降级注册**，schema 变空，而旧断言只报「actions 为空」 | **关闭**（cycle-30） | 全部 `@deepseek-ai/dsh-*` 升 0.3.0-rc.2、cordis 4.2.0 / plugin 1.2/1.2/1.3 / schemastery 3.20.0，并补 `dsh-error` / `dsh-hmr` / `dsh-home-paths` / `dsh-launch-environment` / `dsh-subprocess` / `dsh-typert-protocol` / `dsh-host-plugin-inventory`；`npm ci` 干净安装 + 102/102 在 rc.2 运行时下通过；`tool.test.ts` 增加 `degraded !== true` 直断言 | 宿主再升级时仍要同步 devDeps 与 `DSH_RUNTIME_VERSION`，否则同一条门会再次变红（这是设计意图：让「测的是哪代宿主」可见）。人为绕过方式只剩降级注册，已被直断言挡住 |
 
 ## 2. 逐条说明（为什么是这个状态）
 

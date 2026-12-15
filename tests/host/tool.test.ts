@@ -121,6 +121,11 @@ apply(ctx, Config({}))
 
 check('the recency_guard tool is registered', tools.has('recency_guard'))
 const tool = tools.get('recency_guard')
+// 降级注册是「dsh-tools 的 defineTool 解析不到」时的诚实兜底：工具还在，但
+// 参数 schema / presentCall 校验都不生效。CI 上这条曾经真的发生过（只因为
+// 少装了一个 peer 包），而被后面的 schema 断言间接暴露成「actions 为空」。
+// 直接断言 degraded 标记，失败信息才指向根因。
+check('the tool is not degraded (host dsh-tools resolved)', tool?.degraded !== true, tool?.degradedReason)
 check('the tool has a description', typeof tool?.description === 'string' && tool.description.length > 0)
 // The tool declares its parameters as a JSON Schema.
 const schema = tool?.parameters ?? {}
