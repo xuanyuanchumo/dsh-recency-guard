@@ -695,3 +695,27 @@ curl -s -o /dev/null -w "%{http_code}" http://127.0.0.1:55312/recency-guard/api/
 > 这是测试现场与真实缺口的重叠，不是产品回归。
 > c25 仍因 `koffi@3.1.1` ignored build scripts 在 `dsh plugin add` 退出 1，
 > 按 tarball 内容同步后验证的是包本身可激活；安装器退出码留作已知宿主/pnpm 边界。
+
+#### 8.16 cycle-29 审计（2026-12-15）
+
+| 项 | 观测 | 结论 |
+| --- | --- | --- |
+| 静态验证 | `npm run lint` 0；`npm run build` 成功（host 401.3kb / client 355.1kb）；`npm test` **102/102**（Core 50 / Host 11 / Client 30 / Contract 11） | ✅ |
+| 请求体内存上限 | `tests/host/routes.test.ts`：70 KB body ⇒ 400 `请求体超过 65536 字节上限`；`req.resume()` 恰好调用 1 次；超限后不再累积分片 | ✅ TD-41 |
+| patch 三态回读 | `tests/unit/patch-safety.test.ts`：9 条断言覆盖「字节一致 / 重排但含全部新行 / 缺行不回滚 / 不可解析才回滚」 | ✅ TD-42 |
+| 归档清单顺序 | `tests/unit/core.test.ts`：计划清单先落盘且 `incomplete:true`；搬迁中途死亡后 `listArchives` 仍可见并标未完成；完成后 `incomplete:false` 且 `skipped` 含搬迁期间新增项 | ✅ TD-43 |
+| React 类型代际 | `react`/`@types/react` 升 19.x 后 lint/build/test 全绿、零代码改动；客户端只经模块表取宿主 React，不打包第二份 | ✅ TD-44 |
+| 兼容声明扩展 | `dsh-plugin.json.x-host-compat.verified` 增 `0.3.0-rc.2`；`package.json` 兼容表增 `0.3.0-rc.2+`；契约门对 `0.3.0-rc.1` / `0.3.0-rc.2` 各断言一次 | ✅ 开放上界在两代 rc 上都成立 |
+| c23 link 真机 | 宿主 **`0.3.0-rc.2`**（上一轮记录为 rc.1）：`pluginVersion=0.20.3`、`capability=25/14`、`gaps=[]`、`buildFreshness={stale:false,builtAt:2026-12-15T03:32:27.255Z,revision:4baa356bc07f4aa6}`、`snapshotMs=6`；70 KB `POST /action/archive` ⇒ 400 且 body 与单测文案一致；`GET /api/archives` ⇒ `{"archives":[]}` | ✅ 新宿主无需改代码即可加载 |
+| c29 tarball 真机 | 新包 `npm pack` 13 文件 / 366001 B / shasum `b45c8a0a…`（含 `verified` 补 rc.2 后的最终物）；新建干净 profile（只依赖 tarball，不 pin 宿主包）：`pluginVersion=0.20.3`、`hostVersion=0.3.0-rc.2`、`capability=25/14`、`gaps=[]`、`journalMalformed=0`、`buildFreshness={stale:null,builtAt:null,builtVersion:0.20.3,reason:"无可比对的源码…"} `、`snapshotMs=4`；`GET /action/archive` ⇒ 405；`POST` 后 `ok:true`、`count:6`、`skipped:[]`、`manifest.incomplete=false`，`/api/archives` 返回同一 `incomplete:false` 与 `summary.journalEvents=15` | ✅ 发布形态与归档闭环均可在新宿主复验 |
+| c25 沙箱 | `sb-rg-c25` 启动失败：profile pin 的 `@deepseek-ai/dsh-web-app@0.3.0-rc.1` 与宿主 `0.3.0-rc.2` 的 `dsh-shell-env` 不兼容（`2 required plugins did not activate`） | ⚠️ profile 版本 pin 冲突，不是本插件缺陷；改用 c29 承担 tarball 验证 |
+| 桌面真机 | 宿主 `pid=20384`、3081 监听；journal 新增 `dsh 启动 pid=20384`；`bundleStamps['dsh-recency-guard']=0.20.3\|1797305547434.336:1190804:5`（本版产物） | ✅ 插件随桌面宿主激活 |
+| 桌面启动阻塞（外部） | 旧宿主被强杀后留下 `C:\Users\86156\.dsh\env\.dsh-env.owner`（pid 17528 已不存在）；`dsh-env-general` 以 `E_STATE_LOCKED` 让宿主 `exit 1`，连续 3 次。确认 pid 已退出并删除该 marker 后一次启动成功 | ⚠️ 第三方插件状态锁的现场残留；见下方 TD-45 |
+| 桌面宿主版本门（外部） | 同一启动日志显示 `dsh-ops@0.5.7` 与 `dsh-mcp-connector@0.2.126` 被宿主按 `engines` 跳过（`skipping profile bundle`），与本插件无关 | ⚠️ 记录为环境事实，不归因本插件 |
+
+> 本轮桌面连续 `exit 1` 被计入崩溃序列（`crashSeq=2`，`lastRecoveryVerdict.act=true`，
+> 头号嫌疑 `@linxin666/dsh-client-ui-skill-explorer`）。真实死因是环境目录锁，
+> 而本插件的嫌疑名单只能给「最近更新」的相关性——这条差距登记为 **TD-45**：
+> 环境性退出与插件崩溃在退出码上不可区分，概率证据可能把无辜插件推到行动阈值。
+> 现场未触发自动关闭；`autoDisabled` 仍只有 `dsh-free-search`，`crashSeq` 留给下一次
+> 干净退出归零。真机验证时已确认：先核验 pid 已退出，再删除 env marker，是安全顺序。

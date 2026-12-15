@@ -378,7 +378,7 @@ node bin/rescue.mjs status --profile-dir "%USERPROFILE%\.dsh\profiles\desktop"
 
 > 为什么可以只写 `>=0.2.1-rc.5`：DSH 的 app-boot 兼容判定用
 > `semver.satisfies(..., { includePrerelease: true })`（源码 `dsh-app-boot` 的
-> `satisfies()`），因此 `0.3.0-rc.1` 这类预发布版本仍落在范围内。若消费方用
+> `satisfies()`），因此 `0.3.0-rc.1` / `0.3.0-rc.2` 这类预发布版本仍落在范围内。若消费方用
 > **不带** `includePrerelease` 的裸 semver 自行判断，预发布版本会被排除；
 > 这类外部工具应以 `dsh-plugin.json` 的 `x-host-compat` 为准，不要只读
 > `engines.dsh`。本项目不设宿主版本上界，未来宿主版本按 fail-soft 降级而非安装时拒绝。

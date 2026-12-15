@@ -33,6 +33,22 @@
 
 ### Fixed
 
+- **cycle-29 审计：超大请求体不再继续吃内存**：`readBody` 旧实现越过 64 KiB
+  只 `reject`（Promise 结算），`data` 监听器仍在把后续分片 push 进数组 ——
+  「上限」只截断了错误信息，没截断内存。现在超限即停止累积、释放已缓冲内容
+  并 `resume()` 排空剩余报文（不 destroy，响应还要写出去）。
+- **cycle-29 审计：patch 回读「可解析但缺行」不再谎报成功**：并发写入把
+  profile patch 覆盖成别的合法内容时，旧实现只要「还能解析」就返回 `ok:true`，
+  调用方记成「守护行已安装」，崩溃时那行根本不存在。现在三态判定：一致 /
+  含全部刚追加的行（重排也算成功，审计以盘上为准）/ 缺行（失败且**不回滚**，
+  免得抹掉他人的合法改动）；不可解析才回滚。
+- **cycle-29 审计：归档清单先于搬迁落盘**：旧顺序「先 rename 条目、后写
+  manifest」，进程死在中间会留下有产物却没清单的目录，`listArchives` 直接
+  跳过 —— 用户看到「归档了但列表为空」。现在先写 `incomplete:true` 计划清单，
+  搬完再原子覆盖为完成态；`listArchives` / `archives` 工具会标注未完成。
+- **cycle-29 审计：React 类型对齐宿主 0.3 的 React 19**：dev 依赖从
+  `react@18.3` / `@types/react@18.3` 升到 19.x（客户端只经模块表取宿主
+  React，运行时不打包第二份），与 DSH 0.2.3+ 的 React 19 客户端运行时一致。
 - **cycle-28 审计：npm tarball 不再冒充 1985 年构建**：npm pack 固定把 `dist` 的
   mtime 写成 `1985-10-26T08:15:00Z`，c25 发布形态实测 `builtAt=1985…`；现在识别
   该哨兵，`builtAt=null`、`stale=null`，有源码时也不拿 1985 做「旧产物」比较。
@@ -109,6 +125,10 @@
 - 新增 design §25（含 §25.6 Config 可选 peer 兼容）、api §0.0n、verification
   §8.11；TD-6 改关闭，新增 TD-24~27；README / tech-debt / conventions /
   market-submission / research 版本锚点同步 0.20.3。
+- cycle-29：`x-host-compat.verified` 补 `0.3.0-rc.2`（真机实测宿主），契约门对
+  `0.3.0-rc.1` / `0.3.0-rc.2` 各断言一次；verification §8.16 记录本轮四修复与
+  两代 rc 宿主、真机 env 锁现场；tech-debt 新增 TD-45（环境性退出与插件崩溃
+  在退出码上不可区分）。
 
 ## [0.20.2] - 2026-12-13（仓库版；npm 尚未发布）
 

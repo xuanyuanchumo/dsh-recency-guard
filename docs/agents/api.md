@@ -4,6 +4,15 @@
 > `src/host/surface/tool-registration.ts`、`src/host/capability/capability.ts`
 > 与 `src/index.ts` 实抄；契约变更必须在这里留一行。
 
+## 0.0o v0.20.3（cycle-29 审计）契约变更一句话清单
+
+| 变更 | 影响 | 兼容性 |
+| --- | --- | --- |
+| **请求体超限停止累积（TD-41）** | `readBody` 越过 64 KiB 后置 `settled`、释放已缓冲内容并 `resume()` 排空剩余报文；响应仍是 400 + 原因（与 v0.20.2 同文案族） | **无协议变化**：合法请求（≤64 KiB）逐字节同；只有「超大且持续上传」的病态请求从「无限吃内存」变成「早停 + 排空」 |
+| **归档清单先于搬迁落盘（TD-43）** | 归档目录新增 `manifest.json.incomplete`（可选布尔）：`true` = 计划态（进程在搬迁中途死亡），`false`/缺省 = 完成态。`listArchives()` 与 `archives` 工具条目新增 `incomplete:boolean`；工具文本对未完成归档追加「未完成（搬迁中途中断，清单为计划态）」 | **纯追加**；旧归档无字段 ⇒ `incomplete:false`；旧消费方忽略新字段。可见性修复：中途死亡不再产生「有产物但列表为空」的不可见归档 |
+| **patch 回读三态（TD-42）** | `appendPatchText` 的回读复核：字节一致 ⇒ 成功；可解析且包含全部刚追加行 ⇒ 成功（`next` 取盘上事实）；缺行 ⇒ `ok:false` 且**不回滚**；不可解析 ⇒ `ok:false` + 回滚 | **无对外协议变化**；`GuardInstallResult.added` 不再在并发覆盖时虚报「已安装」 |
+| **React 19 dev 类型（TD-44）** | dev 依赖 `react@^19.3.1` / `@types/react@^19.3`；客户端运行时仍由宿主模块表提供 | **纯构建期**；不打包第二份 React |
+
 ## 0.0n v0.20.3 契约变更一句话清单
 
 | 变更 | 影响 | 兼容性 |

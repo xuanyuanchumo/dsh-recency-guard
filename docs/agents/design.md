@@ -607,6 +607,13 @@ sb-rg-v012 的 journal 首两条是 `note(dsh 启动)` + `install v0.12.0`，
 随后 15 条 `official-observe` —— 官方实验插件只观测不关闭（进 journal 与
 时间线备份，绝不进嫌疑面；关官方组件等于卸宿主半边）。
 
+**cycle-29 补（TD-43）**：「manifest 在 rename 之前**读**」还不够 —— 它还必须在
+rename 之前**写**。旧顺序「先搬条目、后写清单」在进程中途死亡时留下有产物、
+无清单的目录，`listArchives` 直接跳过它，用户看到的是「归档了但列表为空」。
+现在的顺序是：计划清单（`incomplete:true`，条目预先 stat）→ rename →
+完成清单（`incomplete:false`，补 `skipped`）→ 重置空状态。任何时刻死掉，
+归档都**可见**；半次归档自曝未完成，而不是装成完整归档。
+
 ### 14.8 本轮从生态插件借鉴与拒绝的清单
 
 对照 dsh-ops 0.5.1 / dsh-context 0.82.2 / dsh-compat-guardian 0.2.1 /

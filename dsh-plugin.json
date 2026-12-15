@@ -151,7 +151,8 @@
       "0.2.1-rc.5",
       "0.2.2-rc.1",
       "0.2.3-rc.1",
-      "0.3.0-rc.1"
+      "0.3.0-rc.1",
+      "0.3.0-rc.2"
     ],
     "gate": "package.json engines.dsh is the install gate and has no upper bound. compat.hosts is informational for community tooling; every entry is a lower bound, never an allowlist snapshot.",
     "runtime": "Unknown future hosts are assumed installable; optional host services (webServer / configEditor / hmr) degrade fail-soft at runtime instead of blocking the install."

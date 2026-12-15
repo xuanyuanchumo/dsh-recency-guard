@@ -172,6 +172,11 @@ export interface NodeRequest {
   url?: string
   on?: (event: string, listener: (chunk: unknown) => void) => void
   setEncoding?: (encoding: string) => void
+  /**
+   * 排空剩余报文（可选）。超限时只停止**累积**，不 destroy：响应还要写出去。
+   * `resume()` 让 Node 继续丢弃后续数据，而不是把 socket 挂着（背压）。
+   */
+  resume?: () => void
 }
 
 /** 响应的最小形状。 */
@@ -226,18 +231,44 @@ async function readBody(req: NodeRequest): Promise<Record<string, unknown> | nul
     // 多字节字符恰好跨 chunk 时插入替换符，中文 reason 可能变成乱码。
     const chunks: Buffer[] = []
     let bytes = 0
+    /**
+     * 超限后**必须停止累积**，而不是只 reject。
+     *
+     * 旧实现只 `reject`：Promise 已结算，但 `data` 监听器仍在，后续每个
+     * chunk 照样 `chunks.push(buf)` —— 「64 KiB 上限」只截断了错误信息，
+     * 没有截断内存。一个敌意客户端发 1 GiB 分片，仍然会被完整缓存。
+     * 这里的 `settled` 是**唯一**的写入门；超限时同时释放已缓冲内容，
+     * 并 `resume()` 排空剩余报文（不 destroy：响应还要写出去）。
+     */
+    let settled = false
     await new Promise<void>((resolve, reject) => {
       req.on!('data', (chunk: unknown) => {
+        if (settled) return
         const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk))
         bytes += buf.byteLength
         if (bytes > MAX_BODY_BYTES) {
+          settled = true
+          chunks.length = 0
+          try {
+            req.resume?.()
+          } catch {
+            /* 排空失败不影响拒绝语义：后续 chunk 仍被 settled 挡住 */
+          }
           reject(new BadBodyError(`请求体超过 ${MAX_BODY_BYTES} 字节上限`))
           return
         }
         chunks.push(buf)
       })
-      req.on!('end', () => resolve())
-      req.on!('error', (error: unknown) => reject(error))
+      req.on!('end', () => {
+        if (settled) return
+        settled = true
+        resolve()
+      })
+      req.on!('error', (error: unknown) => {
+        if (settled) return
+        settled = true
+        reject(error)
+      })
     })
     const text = Buffer.concat(chunks).toString('utf8')
     if (text === '') return null

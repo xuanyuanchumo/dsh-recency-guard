@@ -102,8 +102,10 @@ async function main() {
     // 不设宿主上界是产品承诺：`<` / `||` 都是把未来版本提前拒绝。
     check('engines.dsh 不写上界/或分支', !range.includes('<') && !range.includes('||'), range)
     // 宿主 app-boot 用 semver.satisfies(..., {includePrerelease:true}) 判定；
-    // 这里用同一语义证明当前 0.3.0-rc.1 在开放下限内。
-    check('当前宿主 0.3.0-rc.1 满足开放下限', satisfies('0.3.0-rc.1', range, { includePrerelease: true }), range)
+    // 这里用同一语义证明当前两代 rc 宿主都在开放下限内（rc.2 是 cycle-29 实测版本）。
+    for (const host of ['0.3.0-rc.1', '0.3.0-rc.2']) {
+      check(`当前宿主 ${host} 满足开放下限`, satisfies(host, range, { includePrerelease: true }), range)
+    }
     const readme = readFileSync(join(projectRoot, 'README.md'), 'utf8')
     const readmeRow = readme.match(/\| dsh 宿主 \| `([^`]+)`/)?.[1]
     check('README 兼容表的 dsh 范围与 engines.dsh 同值', readmeRow === range, { readme: readmeRow, package: range })

@@ -157,6 +157,52 @@ export interface PatchAppendResult {
 }
 
 /**
+ * 回读复核的判定（纯函数，便于单测）。
+ *
+ * ## 为什么「可解析但不一样」不能算成功
+ *
+ * 旧实现只区分两态：落盘 == 预期 ⇒ 成功；否则**只要还能解析**就照样返回
+ * `ok:true`（只有不可解析才回滚）。但「内容不同且合法」恰恰是并发写入的
+ * 典型形态（两个宿主/一次手工编辑）：文件里根本没有我们刚追加的守护行，
+ * 调用方却把它记成「已安装」—— 下一次崩溃时那行不存在，插件照崩，
+ * 而所有日志都说装好了。这是「注册回报真实性」在 patch 层的同款缺陷。
+ *
+ * 三态：
+ * - 一致 ⇒ 成功；
+ * - 不同但**仍包含**本次追加的全部行 id ⇒ 语义已落地（可能被重排/注释化），
+ *   按成功返回 `landed`（审计以盘上事实为准）；
+ * - 不同且缺行 ⇒ 失败，且**不回滚**（回滚会把并发写入者的改动一起抹掉）。
+ * - 不可解析 ⇒ 失败 + 回滚（这是「写坏了」的唯一确定形态）。
+ */
+export interface LandedVerdict {
+  ok: boolean
+  reason?: string
+  /** 是否应把 previous 写回（仅「落盘不可解析」时）。 */
+  rollback: boolean
+  /** 以盘上事实为准的投影（失败时也给出真实落盘内容，便于审计）。 */
+  next: string
+}
+
+export function judgeLanded(landed: string, expected: string, previous: string): LandedVerdict {
+  if (landed === expected) return { ok: true, rollback: false, next: landed }
+  if (!validatePatchText(landed).ok) {
+    return { ok: false, reason: '落盘内容与预期不一致且不可解析，已回滚', rollback: true, next: previous }
+  }
+  const want = readPatchRowsFromText(expected).map((row) => row.id)
+  const have = new Set(readPatchRowsFromText(landed).map((row) => row.id))
+  const missing = want.filter((id) => !have.has(id))
+  if (missing.length > 0) {
+    return {
+      ok: false,
+      reason: `落盘内容缺少刚追加的行（疑似并发写入，未回滚以免覆盖他人改动）：${missing.join(', ')}`,
+      rollback: false,
+      next: landed,
+    }
+  }
+  return { ok: true, rollback: false, next: landed }
+}
+
+/**
  * 往 profile patch 追加文本 —— **校验后提交**。
  *
  * 这里的三段式（备份 → 校验 → 原子落盘 → 回读复核 → 失败回滚）不是防御性
@@ -231,31 +277,40 @@ export function appendPatchText(patchPath: string, text: string): PatchAppendRes
   }
 
   // 回读复核：确认落盘的内容确实是我们算出来的那一份（截断、编码、
-  // 并发覆盖都会在这里现形），不合格就把原文写回去。
+  // 并发覆盖、格式化都会在这里现形）。判定口径见 judgeLanded。
   let landed = ''
   try {
     landed = readFileSync(patchPath, 'utf8')
   } catch {
     landed = ''
   }
-  if (landed !== next) {
-    const repaired = validatePatchText(landed).ok
-    if (!repaired) {
-      try {
-        writeAtomic(patchPath, current)
-      } catch {
-        /* 连回滚都失败：至少把原文留在内存里返回给调用方 */
-      }
-      return {
-        ok: false,
-        reason: '落盘内容与预期不一致且不可解析，已回滚',
-        warnings: verdict.warnings,
-        previous: current,
-        next: current,
-      }
+  const check = judgeLanded(landed, next, current)
+  if (check.rollback) {
+    try {
+      writeAtomic(patchPath, current)
+    } catch {
+      /* 连回滚都失败：至少把原文留在内存里返回给调用方 */
+    }
+    return {
+      ok: false,
+      reason: check.reason ?? '落盘内容不可解析，已回滚',
+      warnings: verdict.warnings,
+      previous: current,
+      next: current,
     }
   }
-  return { ok: true, warnings: verdict.warnings, previous: current, next }
+  if (!check.ok) {
+    // 不同但可解析、且缺少刚追加的行：**不回滚**。盘上是别人的合法内容，
+    // 把 previous 写回去等于替并发写入者做一次静默回退。
+    return {
+      ok: false,
+      reason: check.reason ?? '落盘内容与预期不一致',
+      warnings: verdict.warnings,
+      previous: current,
+      next: check.next,
+    }
+  }
+  return { ok: true, warnings: verdict.warnings, previous: current, next: check.next }
 }
 
 /**

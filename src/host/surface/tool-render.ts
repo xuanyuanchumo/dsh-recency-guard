@@ -734,6 +734,8 @@ export function formatArchives(r: {
     archivedAt: string
     reason: string
     count: number
+    /** v0.20.4：清单已写但搬迁未完成（进程在归档中途死亡）。 */
+    incomplete?: boolean
     summary?: { crashSeq: number; autoDisabled: string[]; journalEvents: number }
   }>
 }): ToolOutcome {
@@ -743,7 +745,9 @@ export function formatArchives(r: {
   const { shown, omitted } = bounded(archives, 4)
   const items: string[] = []
   for (const a of shown) {
-    items.push(`${displayPath(a.dir)} · ${a.reason} · ${displayTime(a.archivedAt)} · 搬走 ${a.count} 项`)
+    // 未完成的归档必须自曝：它可能少搬了几项，读起来「和完整归档一样」才是骗人。
+    const tail = a.incomplete === true ? ' · 未完成（搬迁中途中断，清单为计划态）' : ''
+    items.push(`${displayPath(a.dir)} · ${a.reason} · ${displayTime(a.archivedAt)} · 搬走 ${a.count} 项${tail}`)
     if (a.summary) {
       const parts = [`崩溃 ${a.summary.crashSeq} 次`, `事件 ${a.summary.journalEvents} 条`]
       if (a.summary.autoDisabled.length > 0) {

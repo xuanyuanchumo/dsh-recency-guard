@@ -37,7 +37,7 @@ import {
   parseScalar,
   patchBackupPath,
 } from '../../src/host/adapters/patch/patch.ts'
-import { appendPatchText } from '../../src/host/guard/guarded-rows.ts'
+import { appendPatchText, judgeLanded } from '../../src/host/guard/guarded-rows.ts'
 import { guardExpression } from '../../src/host/guard/decision.ts'
 
 let failures = 0
@@ -364,6 +364,36 @@ async function main() {
     // 真正的未闭合引号仍必须被拒（别把"容错"做成"放行"）。
     const broken = '- id: x\n  name: y\n  disabled: !!js "never closed\n'
     check('a genuinely unterminated quote is still rejected', !validatePatchText(broken).ok, validatePatchText(broken))
+  }
+
+  console.log('\n== 回读复核三态（v0.20.4：可解析但缺行 ≠ 成功）==')
+  {
+    const rowA = guardedRowText('row-a', 'pkg-a', 'false')
+    const rowB = guardedRowText('row-b', 'pkg-b', 'false')
+    const previous = '[]\n'
+    const expected = `${rowA}\n${rowB}\n`
+
+    const same = judgeLanded(expected, expected, previous)
+    check('byte-identical landed is ok', same.ok && same.rollback === false && same.next === expected, same)
+
+    // 并发写入者覆盖成「只有 A 行」：可解析，但缺 B —— 旧实现会报成功。
+    const partial = `${rowA}\n`
+    const missing = judgeLanded(partial, expected, previous)
+    check('parseable-but-missing-row is NOT success', missing.ok === false, missing)
+    check('missing-row failure does not roll back (别人的合法内容)', missing.rollback === false, missing)
+    check('missing-row failure names the missing id', (missing.reason ?? '').includes('row-b'), missing.reason)
+    check('failure projects the real landed text for audit', missing.next === partial, missing.next)
+
+    // 可解析、含全部行、但被重排/加注释 ⇒ 语义已落地，按成功返回盘上内容。
+    const reformatted = `# user comment\n${rowB}\n${rowA}\n`
+    const covered = judgeLanded(reformatted, expected, previous)
+    check('reformatted-but-covered is success', covered.ok === true && covered.rollback === false, covered)
+    check('success returns landed (audit follows disk)', covered.next === reformatted, covered.next)
+
+    const broken = `${rowA}\n  : : :\n`
+    const invalid = judgeLanded(broken, expected, previous)
+    check('unparseable landed fails with rollback', invalid.ok === false && invalid.rollback === true, invalid)
+    check('rollback projects previous', invalid.next === previous, invalid.next)
   }
 
   console.log(`\n${failures === 0 ? 'ALL PASS' : `${failures} FAILURE(S)`}\n`)

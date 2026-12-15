@@ -240,6 +240,37 @@ async function main() {
     check('loader 抛错 ⇒ available:false（请假，不假绿）', res.status === 500 && res.body.includes('磁盘炸了'), res.body)
   }
 
+  console.log('\n== 请求体上限：超限后必须停止累积（v0.20.4）==')
+  {
+    const res = stubResponse()
+    let resumeCalls = 0
+    let emitData: ((chunk: unknown) => void) | null = null
+    const req: NodeRequest = {
+      method: 'POST',
+      url: ROUTE_PATHS.archive,
+      on(event, listener) {
+        // 只接管 data：不触发 end（模拟仍在传输、被我们中断的上传）。
+        if (event === 'data') emitData = listener
+      },
+      resume() {
+        resumeCalls += 1
+      },
+    }
+    const done = byPath.get(ROUTE_PATHS.archive)!(req, res)
+    const chunk = Buffer.alloc(32 * 1024, 0x61)
+    emitData!(chunk)
+    emitData!(chunk)
+    // 第三片越过 64 KiB：旧实现会继续把后续分片 push 进数组（上限只截断错误、
+    // 不截断内存）。修复后必须只承诺「不再累积」，并 resume 排空。
+    emitData!(chunk)
+    emitData!(chunk)
+    emitData!(chunk)
+    await done
+    check('超限请求回 400（不是 500，也不执行默认动作）', res.status === 400, res.body)
+    check('超限只 resume 一次（排空剩余报文）', resumeCalls === 1, resumeCalls)
+    check('超限文案点明上限', res.body.includes('65536') || res.body.includes('64'), res.body.slice(0, 120))
+  }
+
   console.log(failures === 0 ? '\nroutes 全部通过\n' : `\n${failures} 个断言失败\n`)
   if (failures > 0) process.exit(1)
 }

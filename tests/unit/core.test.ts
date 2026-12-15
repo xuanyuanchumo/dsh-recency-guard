@@ -1,7 +1,7 @@
 import { mkdtemp, rm } from 'node:fs/promises'
 import { existsSync, mkdirSync, readdirSync, readFileSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { Store, emptyState, type GuardState, type JournalEvent, type JournalRecord } from '../../src/host/data/store.ts'
 // cycle-14：cleanStaleLocks 从 store.ts 抽到 lock-hygiene.ts（纯提取）。直接引
 // **抽出后的模块**，否则变异工具的归属判据（直接 import）会把这个新文件
@@ -839,6 +839,61 @@ async function main() {
     check('the summary counts journal events', archiveText.includes('事件'), archiveText)
   } finally {
     await rm(archiveRoot, { recursive: true, force: true })
+  }
+
+  console.log('\n== 归档清单先于搬迁落盘（v0.20.4 崩溃可见性）==')
+  {
+    const orderRoot = await mkdtemp(join(tmpdir(), 'rg-archive-order-'))
+    try {
+      const store = new Store(orderRoot, 'partition-order')
+      await store.init()
+      await store.append({ kind: 'install', bundle: 'dsh-y', version: '1.0.0' })
+      const calls: Array<{ incomplete: boolean | undefined; moved: number }> = []
+      const archived = archiveAndReset(store.partitionPath, 'D:/Project/Order', '顺序测试', new Date('2026-06-02T00:00:00.000Z'), {
+        writeManifest(path, manifest) {
+          const artifacts = join(dirname(path), 'artifacts')
+          const moved = existsSync(artifacts) ? readdirSync(artifacts).length : 0
+          calls.push({ incomplete: manifest.incomplete, moved })
+          // 用真实原子写落盘，保证后续 listArchives/readArchiveManifest 读得到。
+          writeFileAtomicSync(path, JSON.stringify(manifest, null, 2))
+        },
+      })
+      check('清单落盘两次（计划态 + 完成态）', calls.length === 2, calls)
+      check('第一份清单是计划态且尚未搬任何条目', calls[0]?.incomplete === true && calls[0]?.moved === 0, calls[0])
+      check('第二份清单是完成态且条目已搬入', calls[1]?.incomplete === false && (calls[1]?.moved ?? 0) > 0, calls[1])
+      const listed = listArchives(store.partitionPath)
+      check('完成态归档被 listArchives 标为完整', listed.length === 1 && listed[0]?.incomplete === false, listed)
+      check('完成态归档条目数与返回值一致', archived.manifest.entries.length === archived.count, archived.count)
+
+      // 中途死亡：注入器在第二份清单前抛错 ⇒ 必须留下**可见**的计划态归档。
+      const crashRoot = await mkdtemp(join(tmpdir(), 'rg-archive-crash-'))
+      try {
+        const crashStore = new Store(crashRoot, 'partition-crash')
+        await crashStore.init()
+        await crashStore.append({ kind: 'install', bundle: 'dsh-z', version: '1.0.0' })
+        let manifestWrites = 0
+        let thrown: unknown
+        try {
+          archiveAndReset(crashStore.partitionPath, 'D:/Project/Crash', '中途中断', new Date('2026-06-02T00:00:00.000Z'), {
+            writeManifest(path, manifest) {
+              manifestWrites += 1
+              writeFileAtomicSync(path, JSON.stringify(manifest, null, 2))
+              if (manifestWrites === 1) throw new Error('进程在搬迁中途死亡')
+            },
+          })
+        } catch (err) {
+          thrown = err
+        }
+        check('注入的「中途死亡」确实中断了归档', thrown instanceof Error, thrown)
+        const crashListed = listArchives(crashStore.partitionPath)
+        check('中途死亡后归档仍可见（不留不可见目录）', crashListed.length === 1, crashListed)
+        check('中途死亡后的归档自曝未完成', crashListed[0]?.incomplete === true, crashListed[0])
+      } finally {
+        await rm(crashRoot, { recursive: true, force: true })
+      }
+    } finally {
+      await rm(orderRoot, { recursive: true, force: true })
+    }
   }
 
   console.log('\n== partitioned storage ==')
