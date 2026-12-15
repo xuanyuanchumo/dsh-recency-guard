@@ -712,6 +712,7 @@ curl -s -o /dev/null -w "%{http_code}" http://127.0.0.1:55312/recency-guard/api/
 | 桌面真机 | 宿主 `pid=20384`、3081 监听；journal 新增 `dsh 启动 pid=20384`；`bundleStamps['dsh-recency-guard']=0.20.3\|1797305547434.336:1190804:5`（本版产物） | ✅ 插件随桌面宿主激活 |
 | 桌面启动阻塞（外部） | 旧宿主被强杀后留下 `C:\Users\86156\.dsh\env\.dsh-env.owner`（pid 17528 已不存在）；`dsh-env-general` 以 `E_STATE_LOCKED` 让宿主 `exit 1`，连续 3 次。确认 pid 已退出并删除该 marker 后一次启动成功 | ⚠️ 第三方插件状态锁的现场残留；见下方 TD-45 |
 | 桌面宿主版本门（外部） | 同一启动日志显示 `dsh-ops@0.5.7` 与 `dsh-mcp-connector@0.2.126` 被宿主按 `engines` 跳过（`skipping profile bundle`），与本插件无关 | ⚠️ 记录为环境事实，不归因本插件 |
+| 分发面 | `npm view dsh-recency-guard` 的 `latest` 仍是 **0.20.0**（仍是旧的三段上界），本轮 `npm whoami` 返回 **401**，本机无发布凭证 ⇒ 0.20.3 无法上传 npm；市场按 `latest` 安装仍会复现「兼容上界低于宿主」的拒绝 | ⚠️ 未闭环：需 `npm login`（含 2FA）后发布 0.20.3，或改走 `file:`/tarball 安装 |
 
 > 本轮桌面连续 `exit 1` 被计入崩溃序列（`crashSeq=2`，`lastRecoveryVerdict.act=true`，
 > 头号嫌疑 `@linxin666/dsh-client-ui-skill-explorer`）。真实死因是环境目录锁，
