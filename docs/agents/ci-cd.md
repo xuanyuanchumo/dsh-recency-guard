@@ -1,0 +1,120 @@
+# CI / CD 与发布
+
+面向维护者：说明本仓库的两条 GitHub Actions 流水线、发布一个版本的实际步骤，以及失败时怎么排障。
+目标只有一个：**发布动作不再依赖某台机器的本地 npm 登录状态**，且「代码 / 清单 / 文档 / tag」四者不一致时发不出去。
+
+---
+
+## 1. 两条流水线
+
+| 文件 | 触发 | 做什么 | 不做什么 |
+| --- | --- | --- | --- |
+| [`.github/workflows/ci.yml`](../../.github/workflows/ci.yml) | push `main`、PR、手动 | Node 22/24 双矩阵：`npm ci` → `lint` → `build` → `test`（102）→ `release-check` → 打包冒烟；`main` 上再产出一份可安装 tarball artifact（保留 30 天） | 不发布、不改版本、不建 Release |
+| [`.github/workflows/release.yml`](../../.github/workflows/release.yml) | push `v*` tag、手动（默认 dry-run） | 同一套门 + `tag == package.version` 校验 → `npm publish --provenance` → 轮询 registry → 建 GitHub Release 并附 tarball | 不在 `main` 上自动发版；不覆盖已存在版本 |
+
+为什么只在 `windows-latest` 跑：README 明确写的是「Windows 真机实测，Linux / macOS 未验证」。
+用 ubuntu 跑绿会制造一个项目自己不敢承诺的平台结论；Node 22 对齐开发机、24 对齐宿主运行时（`v24.22.3`）。
+
+为什么 CI 里还要跑 `release-check`：版本号在 `package.json` / `package-lock.json`（两处）/ `dsh-plugin.json` /
+`CHANGELOG.md` / README 兼容表共五个落点，历史上真的漂移过（TD-28、TD-46）。这条门把五个落点折成一次断言：
+
+```bash
+npm run release:check                 # 本地，不要求先 build
+node scripts/release-check.mjs --require-dist --tag v0.20.3 --notes .tmp/release-notes.md
+```
+
+它检查：五处版本同值、`engines.dsh` 仍是开放下限（不含 `<` / `||`）、`compat.hosts` 与 `x-host-compat.floor`
+同源、README 兼容表同值、CHANGELOG 有该版本小节、`dist/index.js` / `dist/client.js` 存在、`.npmrc` 不含明文 token。
+发布说明直接从 CHANGELOG 的对应小节抽出，避免「Release body 和 CHANGELOG 各写一份」。
+
+---
+
+## 2. 一次性配置（仓库 Secret）
+
+Release 需要仓库 Secret **`NPM_TOKEN`**：npm 账号里创建 **Publish / Automation** 类型的令牌
+（Automation 令牌绕过 2FA，CI 必需；普通 Publish 令牌在开启 2FA 的账号上会 `EOTP`）。
+
+```bash
+# 在仓库目录执行；令牌从环境变量读，不落盘、不进 shell 历史
+gh secret set NPM_TOKEN --repo xuanyuanchumo/dsh-recency-guard --body "$env:NPM_TK"
+gh secret list --repo xuanyuanchumo/dsh-recency-guard
+```
+
+> 本机 `.npmrc` 用 `${NPM_TK}` 引用令牌、仓库内 `.npmrc` 用 `${NPM_TOKEN}`；Release 步骤会把同一个
+> Secret 同时注入 `NODE_AUTH_TOKEN` / `NPM_TOKEN` / `NPM_TK`，两种写法都能工作。
+
+`GITHUB_TOKEN` 由 Actions 自动提供，用于建 Release（`permissions: contents: write`）。
+`--provenance` 需要 `id-token: write`（已声明）且仓库公开（当前为 public）。
+
+---
+
+## 3. 发布一个版本
+
+前置：版本已 bump 到 `package.json`、`package-lock.json`（`version` 与 `packages[""].version`）、
+`dsh-plugin.json`，CHANGELOG 有 `## [x.y.z]` 小节，README 版本锚点同步（`npm run release:check` 全绿）。
+
+```bash
+npm run lint && npm run build && npm test
+npm run release:check
+
+git add -A && git commit -m "chore(release): x.y.z"
+git push origin main
+
+git tag vx.y.z
+git push origin vx.y.z        # ← 这一步触发 Release 流水线
+```
+
+流水线跑完后核对：
+
+```bash
+gh run list --workflow release.yml --limit 3
+gh release view vx.y.z --repo xuanyuanchumo/dsh-recency-guard
+npm view dsh-recency-guard version dist-tags --json --registry=https://registry.npmjs.org
+```
+
+预发布版本（版本号含 `-`，如 `0.21.0-rc.1`）会自动发到 `next` dist-tag，不动 `latest`。
+
+**只想演练、不发布**：
+
+```bash
+gh workflow run release.yml --ref vx.y.z -f dry_run=true
+```
+
+`dry_run=true` 仍会跑全部门、打包、上传 artifact，只跳过 publish / Release。
+
+---
+
+## 4. 失败时怎么排障
+
+| 症状 | 原因 | 处置 |
+| --- | --- | --- |
+| `npm publish` → `EOTP` / `E401` | 令牌是普通 Publish 类型而账号开了 2FA，或 Secret 为空 | 重新创建 **Automation** 令牌，`gh secret set NPM_TOKEN` 后重跑 |
+| `403 You cannot publish over the previously published versions` | 同版本已存在 | 不能覆盖：bump 版本；npm 只在 72 小时内允许 unpublish 且限制严格 |
+| `--provenance` 报 `id-token` / sigstore 错误 | 仓库转私有，或缺少 `id-token: write` | 私有仓库去掉 `--provenance`；权限块不要删 |
+| `tag 版本与 package.version 同值` FAIL | tag 与包版本不一致 | 删 tag（`git tag -d` + `git push origin :vx`）后按正确版本重打；不要靠改 tag 绕过 |
+| registry 3 分钟仍不可见 | npm 侧同步延迟 | 流水线会失败在「等 registry 可见」；先用 `npm view` 复核，确认已上架可重跑 Release（会跳过 publish 之后的步骤？不会——重跑会撞「已存在」，改用 `gh release create` 手动补 Release） |
+| CI 在干净 runner 上挂某个测试 | 测试依赖了本机路径 / 沙箱 / 宿主 | 把它改成「缺环境就显式 NOTE 退化」，不要伪装通过；参考 `install-resilience.test.ts` 的 sb-rg-c11 分支 |
+
+**发布后的文档收口**：npm 上的 shasum、发布日期属于「发布后才存在的事实」。发布成功后把 README 顶部
+「未发布」注记、版本记录表、CHANGELOG 标题里的「npm 尚未发布」一并改掉，再提交一次 `docs(release): x.y.z`。
+这条不做，README 会继续对用户说「latest 还是 0.20.0」——那正是 TD-46 记录的漂移形态。
+
+**回滚**：npm 不允许用同版本重发。错误版本的正确处置是 `npm deprecate` 标记 + 立刻发一个修复版本；
+`npm unpublish` 只在 72 小时内、且无依赖者时才可能成功，不要把它当常规回滚手段。
+GitHub Release 可以删/改，但它不是用户安装的来源，优先级低于 npm。
+
+---
+
+## 5. 没有 CI 时的等价命令
+
+```bash
+npm ci
+npm run lint
+npm run build
+npm test
+npm run release:check
+npm pack                 # 产出 dsh-recency-guard-<version>.tgz
+```
+
+本地发布（不推荐，仅应急）：仓库根 `.npmrc` 指向官方 registry 且用 `${NPM_TK}` 注入令牌，
+`npm publish --access public` 即可；令牌缺失时会 401，不要改成明文写进 `.npmrc`（`release-check` 会拦）。

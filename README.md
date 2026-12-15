@@ -1,5 +1,8 @@
 # dsh-recency-guard
 
+[![CI](https://github.com/xuanyuanchumo/dsh-recency-guard/actions/workflows/ci.yml/badge.svg)](https://github.com/xuanyuanchumo/dsh-recency-guard/actions/workflows/ci.yml)
+[![Release](https://github.com/xuanyuanchumo/dsh-recency-guard/actions/workflows/release.yml/badge.svg)](https://github.com/xuanyuanchumo/dsh-recency-guard/actions/workflows/release.yml)
+
 **v0.20.3** · [GitHub](https://github.com/xuanyuanchumo/dsh-recency-guard) · [问题反馈](https://github.com/xuanyuanchumo/dsh-recency-guard/issues) · MIT · 收录于 [awesome-dsh-plugin](https://github.com/awesome-dsh-plugin/awesome-dsh-plugin)（`category: security`）
 
 > DeepSeek Harness 的**插件崩溃恢复守护**：记录第三方 / 实验性插件的安装与更新时序并备份配置；
@@ -418,6 +421,10 @@ npm run extract-runtime # Host 层测试前置（runtime/ 缺失时先解出）
 
 - 当前基线：`npm test` **102/102 通过**、`npx tsc --noEmit` 0 错误（2026-12-14 实测）。
 - 验证顺序固定：**build → typecheck → lint → test**，全部零错误才算完成。
+- **CI/CD**：推 `main` / PR 由 GitHub Actions 在 `windows-latest`（Node 22 / 24 双矩阵）跑
+  lint → build → test → 发布一致性门 → 打包冒烟；发版只需打 `v*` tag，Release 流水线
+  校验 `tag == package.version` 后 `npm publish --provenance` 并建 Release。
+  流程、Secret（`NPM_TOKEN`）与排障见 [`docs/agents/ci-cd.md`](docs/agents/ci-cd.md)。
 - 文档体系与写码纪律见 [`docs/agents/`](docs/agents/README.md)；
   发布 / 升级 / 热重载见 [`docs/agents/update-guide.md`](docs/agents/update-guide.md)。
 

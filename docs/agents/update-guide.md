@@ -65,18 +65,27 @@ ANIC eval-runner 以版本变化作为评估缓存失效信号之一，版本没
 
 ### 路径 A：npm 发布后更新（推荐，生产形态）
 
+发布动作已交给 GitHub Actions（见 [`ci-cd.md`](./ci-cd.md)），本机不再需要 `npm login`：
+
 ```bash
-npm test && npm run build                 # 发布前置（§1）
-git tag v0.17.0 && git push --tags       # 先 tag：指向已对齐四锚点的提交
-npm publish                              # 再 publish：需 npm 令牌（凭证库 vault: npm → NPM_TOKEN）
+npm test && npm run build && npm run release:check   # 发布前置（§1）
+git push origin main                                  # 先让 tag 指向已对齐四锚点的提交
+git tag v0.20.3 && git push origin v0.20.3            # 触发 Release：publish + GitHub Release
 ```
+
+流水线里已经包含 lint / build / test / `tag == package.version` 校验 / `npm publish --provenance`，
+发布说明直接取自 CHANGELOG。只需在仓库配置一次 Secret `NPM_TOKEN`（Automation 类型）。
 
 发布后核对（registry 侧事实）：
 
 ```bash
-npm view dsh-recency-guard version        # 应为刚发布的版本
+gh run list --workflow release.yml --limit 3
+npm view dsh-recency-guard version
 npm view dsh-recency-guard dist-tags.latest
 ```
+
+> 应急时仍可本地发布：`npm publish --access public`（仓库根 `.npmrc` 用 `${NPM_TK}` 注入令牌）。
+> 不要用 `npm unpublish` 回滚；同版本不可覆盖，错误版本应 deprecate 后立刻发修复版。
 
 然后在桌面端 dsh：
 

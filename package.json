@@ -51,7 +51,8 @@
     "test:unit": "tsx tests/unit/core.test.ts",
     "test:routes": "tsx tests/host/routes.test.ts",
     "test:coverage": "tsx tests/run.ts --coverage",
-    "test:e2e": "tsx tests/host/tool.test.ts"
+    "test:e2e": "tsx tests/host/tool.test.ts",
+    "release:check": "node scripts/release-check.mjs"
   },
   "dsh": {
     "manifestVersion": 1,

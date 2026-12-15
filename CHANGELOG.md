@@ -16,6 +16,18 @@
 
 ### Added
 
+- **GitHub Actions CI/CD**：`ci.yml` 在 push `main` / PR 上跑 Node 22/24 双矩阵
+  （`npm ci` → lint → build → test → `release:check` → 打包冒烟），`main` 额外产出可安装
+  tarball artifact；`release.yml` 由 `v*` tag 驱动，校验 `tag == package.version` 后
+  `npm publish --provenance`、轮询 registry 可见性、创建带 tarball 的 GitHub Release。
+  发布不再依赖某台机器的 `npm login`（本机 401 也能发版）。
+- **`scripts/release-check.mjs`**：把版本五落点（package / lock 两处 / manifest /
+  CHANGELOG / README 兼容表）与「`engines.dsh` 开放下限、`compat.hosts` 同源、
+  `.npmrc` 无明文 token、`dist` 双产物存在」折成一条可执行门；`--tag` 校验 tag，
+  `--notes` 从 CHANGELOG 抽出 Release body。`npm run release:check` 可直接跑。
+- **`docs/agents/ci-cd.md`**：两条流水线、`NPM_TOKEN` Secret、tag 发版步骤、失败排障
+  （EOTP / 403 覆盖 / provenance）与回滚口径。
+
 - **每分区引用文件**：`.recency-guard/partitions/<key>.json`（16 位 hex 文件名 +
   原子写）；`apply()` 只写本分区引用，`partitions.json` 降级为派生镜像；
   `readPartitionIndex()` 读取镜像 ∪ 引用（同键引用覆盖），「引用已写、镜像未写」

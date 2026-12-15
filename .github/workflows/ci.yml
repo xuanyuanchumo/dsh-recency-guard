@@ -1,0 +1,102 @@
+name: CI
+
+# 每次推 main / PR 都跑：lint → build → test → 发布一致性地基 → 打包冒烟。
+# 只在 windows-latest 上跑：README 明确声称「Windows 真机实测，Linux/macOS 未验证」，
+# 用 ubuntu 跑绿会制造未经验证的平台承诺。Node 22 对齐本机、24 对齐宿主运行时。
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: pwsh
+
+jobs:
+  verify:
+    name: verify (node ${{ matrix.node }})
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        node: ['22', '24']
+    steps:
+      - name: 检出
+        uses: actions/checkout@v4
+
+      - name: Node ${{ matrix.node }}
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+
+      - name: 安装依赖（严格 lock）
+        run: npm ci --no-audit --no-fund
+
+      - name: 类型与未使用符号
+        run: npm run lint
+
+      - name: 构建双产物
+        run: npm run build
+
+      - name: 全量测试
+        run: npm test
+
+      - name: 发布一致性门
+        run: node scripts/release-check.mjs --require-dist
+
+      - name: 打包冒烟（文件数与体积）
+        run: |
+          $pack = npm pack --json --dry-run | ConvertFrom-Json
+          $entry = $pack[0]
+          $count = $entry.files.Count
+          Write-Output "tarball files: $count, size: $($entry.size) bytes, unpacked: $($entry.unpackedSize) bytes"
+          if ($count -lt 10) { Write-Error "tarball 文件数异常（$count）"; exit 1 }
+          if ($entry.size -le 0) { Write-Error "tarball 体积为 0"; exit 1 }
+
+  package:
+    name: package (main)
+    needs: verify
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: windows-latest
+    steps:
+      - name: 检出
+        uses: actions/checkout@v4
+
+      - name: Node 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+
+      - name: 安装依赖
+        run: npm ci --no-audit --no-fund
+
+      - name: 构建
+        run: npm run build
+
+      - name: 打包
+        id: pack
+        run: |
+          $tgz = (npm pack --silent).Trim()
+          if (-not (Test-Path $tgz)) { Write-Error "npm pack 未产出 tarball"; exit 1 }
+          "tgz=$tgz" >> $env:GITHUB_OUTPUT
+          $hash = (Get-FileHash $tgz -Algorithm SHA256).Hash
+          Write-Output "artifact: $tgz ($((Get-Item $tgz).Length) bytes, sha256 $hash)"
+
+      - name: 上传可安装产物
+        uses: actions/upload-artifact@v4
+        with:
+          name: dsh-recency-guard-tarball
+          path: ${{ steps.pack.outputs.tgz }}
+          if-no-files-found: error
+          retention-days: 30
