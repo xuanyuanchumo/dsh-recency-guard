@@ -83,6 +83,10 @@ npm view dsh-recency-guard version dist-tags --json --registry=https://registry.
 
 预发布版本（版本号含 `-`，如 `0.21.0-rc.1`）会自动发到 `next` dist-tag，不动 `latest`。
 
+首次实跑（2026-12-15，0.20.3）：CI run `49469104637`（Node 22/24 各 102/102），
+Release run `49469610386`（publish + Release 全绿）；npm 侧 `latest=0.20.3`。
+从 registry 安装到干净 profile（`sb-rg-c31`）后在宿主 `0.3.0-rc.2` 上快照 `25/14`、`gaps=[]`。
+
 **只想演练、不发布**：
 
 ```bash

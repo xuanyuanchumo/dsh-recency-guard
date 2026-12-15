@@ -720,3 +720,17 @@ curl -s -o /dev/null -w "%{http_code}" http://127.0.0.1:55312/recency-guard/api/
 > 环境性退出与插件崩溃在退出码上不可区分，概率证据可能把无辜插件推到行动阈值。
 > 现场未触发自动关闭；`autoDisabled` 仍只有 `dsh-free-search`，`crashSeq` 留给下一次
 > 干净退出归零。真机验证时已确认：先核验 pid 已退出，再删除 env marker，是安全顺序。
+
+#### 8.17 cycle-30 CI/CD 与 0.20.3 发布（2026-12-15）
+
+| 项 | 观测 | 结论 |
+| --- | --- | --- |
+| CI 首次跑（e28b729） | `windows-latest` Node 22/24 双矩阵：lint / build 全过，`npm test` 失败——Host 5 个文件缺 `runtime/`，Capability 也因无 runtime 失败 | ✅ 暴露了「托管 runner 没有 DSH 安装」这个真实前置 |
+| CI 运行时夹具 | `scripts/ci-runtime.mjs` 从 npm 拉 `@deepseek-ai/dsh@0.3.0-rc.2` 解到 `runtime/dsh`，装最小 harness（cordis 4.2 / loader 1.2 / include 1.2 / timer 1.3 / app-boot / schemastery / cosmokit）并做扁平 junction；`npm ci` 干净树可复现 | ✅ Host 11 + Contract 11 + 故障注入全部真跑 |
+| CI 绿灯（b0d4b8c） | run `49469104637`：Node 22、Node 24 都 **102/102**；`release-check --require-dist` ALL PASS；打包冒烟 13 文件；`package (main)` 上传 tarball artifact | ✅ |
+| 依赖代际漂移 | 升级 rc.2 后发现 devDeps 停在 0.2.2-rc.1；补 `dsh-error` 等 peer 前 `defineTool` 解析失败并静默降级（schema 变空），`tool.test.ts` 的 `degraded !== true` 直断言正是为此加 | ✅ TD-47 关闭 |
+| Release 绿灯（v0.20.3） | run `49469610386`：lint / build / 102 测试 / tag=version / `npm publish --provenance` / registry 可见 / GitHub Release 全过 | ✅ |
+| npm 事实 | `latest=0.20.3`、`engines.dsh=">=0.2.1-rc.5"`、shasum `13cfbc21af7da65cc14cd19d58edec197594c0ef`、13 文件；Release 附 `dsh-recency-guard-0.20.3.tgz` | ✅ TD-46 关闭 |
+| 从 npm 安装真机 | 新建 `sb-rg-c31`（只依赖 `dsh-recency-guard: 0.20.3`，registry 安装），宿主 `0.3.0-rc.2` 启动：快照 `plugin=0.20.3`、`host=0.3.0-rc.2`、`25/14`、`gaps=[]`、`stale=null`、`snapshotMs=10` | ✅ 原始「组件启用失败 / 兼容上界」现场闭环 |
+| tag 重指 | `v0.20.3` 原指向 `35ef093`（cycle-25），该版本从未上 npm、也没有 GitHub Release；发布前删除并在 `b0d4b8c` 重建，Release 正文/资产都指向最终提交 | ⚠️ 仅限「首次发布前」；一旦有发布物，tag 不可再移动 |
+| 注解 | Actions 提示 `checkout@v4` / `setup-node@v4` / `upload-artifact@v4` 仍以 Node 20 为目标、被强制跑在 Node 24；当前不影响结果，升级 action 主版本时一并处理 | ⚠️ 非阻塞 |

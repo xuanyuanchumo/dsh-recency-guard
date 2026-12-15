@@ -8,10 +8,12 @@
 > DeepSeek Harness 的**插件崩溃恢复守护**：记录第三方 / 实验性插件的安装与更新时序并备份配置；
 > 崩溃后的**下一次启动之前**，把最近更新的嫌疑插件挡在门外；稳定启动后，再把非首要嫌疑放回来。
 >
-> 版本基线（2026-12-13，北京时间）：**0.20.3**（未发布；npm `latest` 仍为 0.20.0）。版本四锚点
-> （`package.json` / 本 README / `docs/agents/` / [`dsh-plugin.json`](dsh-plugin.json)）一致，
+> 版本基线（2026-12-15，北京时间）：**0.20.3 已发布到 npm**（`latest`，shasum
+> `13cfbc21af7da65cc14cd19d58edec197594c0ef`），GitHub Release 同版附 tarball。
+> 版本四锚点（`package.json` / 本 README / `docs/agents/` / [`dsh-plugin.json`](dsh-plugin.json)）一致，
 > 派生锚点 `package-lock.json` 已同步。
-> 测试分四层，当前 **102/102 全绿**（Core 50 / Host 11 / Client 30 / Contract 11；以 `npm test` 输出为准）。
+> 测试分四层，当前 **102/102 全绿**（Core 50 / Host 11 / Client 30 / Contract 11；以 `npm test` 输出为准），
+> CI 在 `windows-latest`（Node 22 / 24）上以真实 `@deepseek-ai/dsh@0.3.0-rc.2` 运行时复跑同一套。
 
 ---
 
@@ -58,11 +60,12 @@ dsh plugin --profile <profile名> add dsh-recency-guard
 dsh plugin --profile <profile名> add dsh-recency-guard@latest
 ```
 
-> 版本对应：本 README 描述 **0.20.3**（开发中，尚未发布）；npm `latest` 仍为 **0.20.0**
-> （2026-11-14 发布）。发布后 shasum/日期这类「发布后才存在的事实」一律以
-> [registry](https://registry.npmjs.org/dsh-recency-guard/latest) 为源，
-> 不手抄——v0.19.0 曾因手抄本地 pack 的临时 shasum 造成 README 漂移，已修。
-> 版本纪律见 [`docs/agents/conventions.md`](docs/agents/conventions.md) §6。
+> 版本对应：本 README 描述 **0.20.3**，npm `latest` 也是 **0.20.3**（2026-12-15 发布，
+> 由 GitHub Actions 的 `v0.20.3` tag 流水线发布并带 provenance）。shasum / 日期这类
+> 「发布后才存在的事实」一律以 [registry](https://registry.npmjs.org/dsh-recency-guard/latest)
+> 为源，不手抄——v0.19.0 曾因手抄本地 pack 的临时 shasum 造成 README 漂移，已修。
+> 发布流程见 [`docs/agents/ci-cd.md`](docs/agents/ci-cd.md)，版本纪律见
+> [`docs/agents/conventions.md`](docs/agents/conventions.md) §6。
 
 ### 插件市场
 
@@ -70,8 +73,9 @@ dsh plugin --profile <profile名> add dsh-recency-guard@latest
 备好（[`docs/market-submission.md`](docs/market-submission.md)）：一个条目文件、`category: security`。
 **当前状态：条目已收录并合并（PR #14245，merged 2026-11-11）；v0.18.1 描述更新已合并
 [PR #14917](https://github.com/awesome-dsh-plugin/awesome-dsh-plugin/pull/14917)（merged 2026-11-13）。
-v0.20.x 的条目描述更新（热重载闭环 / 崩溃归因修复 / 面板 reload 入口 / 现场保护与形状校验 /
-分区引用与 manifest 机器门）待 0.20.3 发布时一并提交，不在未发布前宣称已上线。**
+0.20.3 已于 2026-12-15 发布；对应的市场条目描述更新（热重载闭环 / 崩溃归因修复 / 面板 reload /
+现场保护与形状校验 / 分区引用与 manifest 机器门 / 开放宿主兼容与 CI/CD）**尚未提交**，
+不要把它写成已上线。**
 可在 dsh 的 **Plugins → Discover** 或 dsh-market 中搜索 `recency-guard` 安装。
 
 ### 手动 / 本地源码（开发）
@@ -419,7 +423,8 @@ npm test                # 分层运行器：Core 50 / Host 11 / Client 30 / Cont
 npm run extract-runtime # Host 层测试前置（runtime/ 缺失时先解出）
 ```
 
-- 当前基线：`npm test` **102/102 通过**、`npx tsc --noEmit` 0 错误（2026-12-14 实测）。
+- 当前基线：`npm test` **102/102 通过**、`npx tsc --noEmit` 0 错误（2026-12-15 实测；
+  CI 在 Node 22 / 24 双矩阵、真实 `@deepseek-ai/dsh@0.3.0-rc.2` 运行时下复跑）。
 - 验证顺序固定：**build → typecheck → lint → test**，全部零错误才算完成。
 - **CI/CD**：推 `main` / PR 由 GitHub Actions 在 `windows-latest`（Node 22 / 24 双矩阵）跑
   lint → build → test → 发布一致性门 → 打包冒烟；发版只需打 `v*` tag，Release 流水线
@@ -434,7 +439,7 @@ npm run extract-runtime # Host 层测试前置（runtime/ 缺失时先解出）
 
 | 版本 | 一句话 |
 | --- | --- |
-| **0.20.3**（2026-12-13，未发布） | **结构收口与清单机器门**：分区索引改「每分区引用文件 + 读取合成」，`apply()` 只写自己的键，强杀窗口结构性消失（TD-6 关闭）；`rescue` 合成引用并接受「只剩分区目录」的显式键，默认分区按可解析时刻而非字典序选择；风险频率比率夹到 `[0,1]`，计数大于分母时不再顶穿 0.2 权重；`dsh-plugin.json` 补漏掉的 reload 路由，`compat.hosts` 改单一开放式下限 `>=0.2.1-rc.5` 并声明 `open-ended` 策略，外部备份根单独申报写权限；契约测试新增社区 manifest ↔ 代码注册面逐条比对，防止清单再漂移。 |
+| **0.20.3**（2026-12-15 发布，npm `latest`） | **结构收口、开放兼容与 CI/CD**：分区索引改「每分区引用文件 + 读取合成」，`apply()` 只写自己的键，强杀窗口结构性消失（TD-6 关闭）；`rescue` 合成引用并接受「只剩分区目录」的显式键，默认分区按可解析时刻而非字典序选择；风险频率比率夹到 `[0,1]`；`dsh-plugin.json` 补漏掉的 reload 路由，`compat.hosts` 改单一开放式下限 `>=0.2.1-rc.5` 并声明 `open-ended`；请求体超限不再全量缓存、patch 回读三态、归档清单先行；GitHub Actions 双流水线（CI + tag 发布）与真实宿主运行时夹具。 |
 | **0.20.2**（2026-12-13，未发布） | **现场保护与读取边界**：`rescue restore` 对 `applied` 记录校验 `currentHash === afterHash`，拒绝抹掉 apply 后的外部改动；record/分区键/bundle 名形状校验；同版本本地 `link:` 改动用 runtime stamp 记录 `update`；state/decision/snapshot/journal/cooccurrence/reload/归档/备份/指针文件全链路形状校验，指针 `decisionPath` 拒绝 `..`/反斜杠/盘符；坏请求体回 400 不再执行默认动作；哨兵/state/decision/归档重置改 fsync 原子写；启动哨兵提前安装、对账后消费；损坏/坏形状的 `crashed` 哨兵仍按崩溃现场处理、对账后消费；同 pid 旧 marker 按 PID 复用识别，崩溃年龄保留真实启动时刻。**体验**：执行记录四态（成功/失败/已跳过/执行中）且成功步骤保留摘要；reload/archive 改面板内联确认条，消除原生 confirm 冻结 WebView；`rescue status` 按 pid 存活三态解释 boot 标记，不再把运行中进程误报成「没走干净退出」。 |
 | **0.20.1**（2026-12-13，未发布） | **崩溃归因修复**：`crash-detected` 带 pid/启动时刻，观测层按 pid → `at` → 「启动于 …」→ 事件前最近启动四级归因，不再把下一次启动误标成崩溃；同一次崩溃的退出时 + 启动时双记录去重；`recoveryMs` 只在「可靠死亡时刻 → 下一次未再崩溃」时给样本。**闭环修复**：级联刹车保留完整 autoDisabled 名单并记录 `rollbackPrime`，回滚后计数清零；`restore` 以名单第一个为首要嫌疑；`enabled=false` 全路径只记录不关闭；工具 `reload.force` 真正透传；面板新增 reload 入口 + 跨分区动作禁用；快照原子写 + 读坏保留 `.corrupt`；`retain` 负数钳制；面板/status 单次读 journal。 |
 | **0.20.0**（2026-11-14） | 热重载闭环（`guard.govern.reload`：freshness/ revision 判据 + HMR 三态降级 + 跨实例握手史账）、fsync 原子写、图谱域图例；工具/路由各补 reload 入口 |
