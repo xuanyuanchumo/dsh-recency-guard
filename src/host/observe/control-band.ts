@@ -17,8 +17,17 @@ export interface ControlBand {
   upper: number
   /** 下控制限 LCL（毫秒；低于 = 崩溃**变密**得异常，正是守护要抓的）。 */
   lower: number
-  /** 落在下控制限之外的间隔序号（0 基，指向第 i 个间隔）。 */
+  /** 落在下控制限之外的间隔序号（0 基，指向第 i 个间隔）—— 变密方向。 */
   breaches: number[]
+  /**
+   * 落在上控制限之外的间隔序号（0 基）—— 变稀方向（特殊原因或时间戳缺陷）。
+   *
+   * 为什么必须单独列出：休哈特图的双侧控制限都在说话。只算下越界会让
+   * 「有一次间隔大到越 UCL」被报成「过程受控、均在带内」—— 那是对读数
+   * 的**反向撒谎**（cycle-31 修复）。两条守卫互斥（σ̂=0 时带宽为 0，
+   * 间隔恒等于中心线，既不低于 LCL 也不高于 UCL）。
+   */
+  upperBreaches: number[]
   /** 人读结论（含「受控/失控」判定与方向）。 */
   label: string
 }
@@ -52,14 +61,25 @@ export function controlBand(crashTimes: readonly number[]): Metric<ControlBand> 
   const sigma = mrBar / 1.128
   const upper = center + 3 * sigma
   const lower = Math.max(0, center - 3 * sigma)
-  const breaches = gaps.map((gap, index) => (gap < lower ? index : -1)).filter((index) => index >= 0)
+  const breaches: number[] = []
+  const upperBreaches: number[] = []
+  gaps.forEach((gap, index) => {
+    if (gap < lower) breaches.push(index)
+    else if (gap > upper) upperBreaches.push(index)
+  })
+  // 「过程受控」只在**双侧**都没有越界时成立：旧实现只看 breaches，
+  // 上越界（间隔异常变长）也会被写成「均在带内」。
   const label =
-    breaches.length === 0
+    breaches.length === 0 && upperBreaches.length === 0
       ? `过程受控：${gaps.length} 个间隔均在 [${formatMs(lower)}, ${formatMs(upper)}] 带内`
-      : `过程失控（变密）：第 ${breaches.map((b) => b + 1).join(', ')} 个间隔低于 LCL ${formatMs(lower)}`
-  return definedMetric({ center, upper, lower, breaches, label }, label, {
+      : breaches.length > 0 && upperBreaches.length > 0
+        ? `过程失控（变密 + 变稀）：第 ${breaches.map((b) => b + 1).join(', ')} 个间隔低于 LCL ${formatMs(lower)}；第 ${upperBreaches.map((b) => b + 1).join(', ')} 个间隔高于 UCL ${formatMs(upper)}`
+        : breaches.length > 0
+          ? `过程失控（变密）：第 ${breaches.map((b) => b + 1).join(', ')} 个间隔低于 LCL ${formatMs(lower)}`
+          : `过程失控（变稀）：第 ${upperBreaches.map((b) => b + 1).join(', ')} 个间隔高于 UCL ${formatMs(upper)}`
+  return definedMetric({ center, upper, lower, breaches, upperBreaches, label }, label, {
     formula,
-    inputs: { gaps: gaps.length, center, sigma, mrBar },
+    inputs: { gaps: gaps.length, center, sigma, mrBar, breaches: breaches.length, upperBreaches: upperBreaches.length },
     sampleSize: gaps.length,
     confidence: sampleConfidence(gaps.length),
   })

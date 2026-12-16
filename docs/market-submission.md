@@ -1,4 +1,4 @@
-# awesome-dsh-plugin 投稿材料（v0.20.3）
+# awesome-dsh-plugin 投稿材料（v0.20.4）
 
 > 依据 <https://github.com/awesome-dsh-plugin/awesome-dsh-plugin/blob/main/contributing.md>
 > （2026-11-13 复核该文件当前内容）。
@@ -123,18 +123,18 @@ node -e "const fs=require('fs');const t=fs.readFileSync('docs/market-submission.
 | 项 | 值 |
 | --- | --- |
 | npm 包 | `dsh-recency-guard` |
-| npm `latest` | **0.20.0**（历史事实；0.20.3 尚未发布） |
+| npm `latest` | **0.20.3**（2026-12-15 由 `v0.20.3` tag 流水线发布；0.20.4 待发布） |
 | latest tarball shasum | 以 registry `latest` 为准（不在文档手抄临时 pack 值） |
-| 本仓库源码版本 | **0.20.3**（未发布；四锚点：`package.json` / README / `docs/agents` / `dsh-plugin.json`） |
+| 本仓库源码版本 | **0.20.4**（2026-12-16 定版，待 `v0.20.4` tag 发布；四锚点：`package.json` / README / `docs/agents` / `dsh-plugin.json`） |
 | GitHub | <https://github.com/xuanyuanchumo/dsh-recency-guard>（main；历史 tag 保留） |
-| GitHub Release | 历史 Release 保留；0.20.3 发布后补 |
+| GitHub Release | 0.20.3 已随流水线发布并附 tarball；0.20.4 发布后补 |
 | 市场条目 | `data/plugins/xuanyuanchumo__dsh-recency-guard.yml`（已收录） |
 | 更新 PR | [PR #14245](https://github.com/awesome-dsh-plugin/awesome-dsh-plugin/pull/14245)（已合并，merged 2026-11-11）；v0.18.1 描述更新：[PR #14917](https://github.com/awesome-dsh-plugin/awesome-dsh-plugin/pull/14917)（merged 2026-11-13）；**0.20.x 描述更新待发布时提交** |
 | 仓库创建时间 | `2026-11-07T07:44:06Z`（满足 1 天门槛） |
 | topics | `crash-recovery`、`deepseek-harness`、`dsh-plugin`、`plugin-guard` |
 | 许可 | MIT |
 
-> 当前仓库四锚点**已一致**（v0.20.3，2026-12-13）；0.20.3 尚未发布，发布后补 tag / Release /
+> 当前仓库四锚点**已一致**（v0.20.4，2026-12-16）；0.20.3 已发布，0.20.4 待 tag 流水线发布，发布后补 tag / Release /
 > 市场更新分支。条目不再保留 `tarball:` —— 已发布 npm，预构建安装免 `allowBuilds` 授权；
 > registry 映射自动采集，不手写 `npm:` 键。
 

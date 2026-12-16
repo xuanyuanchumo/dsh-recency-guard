@@ -114,14 +114,20 @@ export function markovAnalysis(transitions: readonly MarkovTransition[]): Markov
     row.label = `${row.stage} → ${top?.[0] ?? '?'} ${((top?.[1] ?? 0) * 100).toFixed(0)}%（${row.total} 次迁出）`
   }
 
-  // 平稳分布：幂法 π_{k+1} = π_k · P。无迁出样本的阶段按吸收态（自环 1）处理，
+  // 平稳分布：幂法 π_{k+1} = π_k · P。
+  //
+  // 幂法用的是**精确**转移矩阵（counts / total），不是展示层的四位小数
+  // `probabilities`：1/3 → 0.3333 ×3 行和 = 0.9999，每轮泄漏 0.01% 概率
+  // 质量 ⇒ 平稳分布不归一（和 < 1）且 ‖π_{k+1}−π_k‖∞ 永远降不到 ε ⇒ 伪
+  // 「未收敛」（cycle-31 修复）。无迁出样本的阶段按吸收态（自环 1）处理，
   // 否则行随机性破坏（行和 0）会让幂法发散。
   let stationary: Record<string, number> | null = null
   let converged = false
   if (samples > 0) {
+    const matrix = transitionMatrix(rows)
     let pi = uniform()
     for (let iteration = 0; iteration < POWER_ITERATIONS; iteration += 1) {
-      const next = multiply(pi, rows)
+      const next = multiply(pi, matrix)
       const delta = infinityNorm(next, pi)
       pi = next
       if (delta < EPSILON) {
@@ -145,16 +151,30 @@ function uniform(): number[] {
   return MARKOV_STAGES.map(() => 1 / MARKOV_STAGES.length)
 }
 
-/** π · P（行向量乘随机矩阵；无迁出的阶段按吸收态自环 1）。 */
-function multiply(pi: readonly number[], rows: readonly MarkovRow[]): number[] {
+/**
+ * 精确转移矩阵（行随机，S×S）：`P[i][j] = counts[to] / total`，无迁出样本的
+ * 阶段为吸收态（自环 1）。
+ *
+ * 不复用 `MarkovRow.probabilities`：那是四位小数取整后的**展示值**，行和
+ * 可能 < 1（1/3 三向分流 ⇒ 0.9999）。幂法用取整矩阵会每轮漏概率质量
+ * （cycle-31 实测：三分循环链平稳分布和 0.9941、converged=false）。
+ */
+function transitionMatrix(rows: readonly MarkovRow[]): number[][] {
+  return rows.map((row, fromIndex) =>
+    MARKOV_STAGES.map((stage, toIndex) => {
+      if (row.total === 0) return toIndex === fromIndex ? 1 : 0
+      return (row.counts[stage] ?? 0) / row.total
+    }),
+  )
+}
+
+/** π · P（行向量乘精确行随机矩阵）。 */
+function multiply(pi: readonly number[], matrix: readonly (readonly number[])[]): number[] {
   return MARKOV_STAGES.map((_, toIndex) => {
-    const toStage = MARKOV_STAGES[toIndex] ?? ''
     let sum = 0
-    rows.forEach((row, fromIndex) => {
-      const p = row.probabilities?.[toStage] ?? 0
-      // 吸收态：无迁出样本的阶段以概率 1 停在自己身上。
-      sum += (pi[fromIndex] ?? 0) * (row.total === 0 ? (toIndex === fromIndex ? 1 : 0) : p)
-    })
+    for (let fromIndex = 0; fromIndex < matrix.length; fromIndex += 1) {
+      sum += (pi[fromIndex] ?? 0) * (matrix[fromIndex]?.[toIndex] ?? 0)
+    }
     return sum
   })
 }

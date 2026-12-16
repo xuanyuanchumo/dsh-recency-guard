@@ -1,4 +1,4 @@
-# 对外面 API（dsh-recency-guard v0.20.3）
+# 对外面 API（dsh-recency-guard v0.20.4）
 
 > 本文件里的路由 / 工具签名 / 配置项从 `src/host/surface/routes.ts`、
 > `src/host/surface/tool-registration.ts`、`src/host/capability/capability.ts`
@@ -540,6 +540,16 @@ metrics/capability/markov 为 null —— 那些是当前进程的状态机事�
 - **只预警不行动**由源码扫描测试钉住：`crash-decision.ts` / `quarantine-plan.ts` /
   `recovery-*.ts` 等关闭决策链路零依赖 `preventive`（`tests/unit/preventive-wiring.test.ts`）。
 对外 JSON 形状不变 —— 这是客户端类型层的修正，不是宿主发新字段。
+
+**v0.20.4 补充（cycle-31，只增不改）**：
+
+- `metrics.controlBand.value` 新增 `upperBreaches: number[]`（上越界间隔序号，0 基）——
+  旧消费方只看 `breaches`（下越界）与 `label` 仍完全兼容；`label` 在任一侧越界时
+  不再以「过程受控」开头（分「变密 / 变稀 / 变密 + 变稀」）。
+- `markov.stationary` 由精确转移矩阵幂法得出（数值修正，字段形状不变）；展示值仍为
+  四位小数，各分量之和可有 ±0.0003 尾差。`converged` 只在 200 轮内未达 `1e-9` 时为 false。
+- `preventive` 的 `loadTime.label` 在 EWMA 低于 LCL 时改为「低于下控制限（变快，非风险）」
+  （`alert` 仍为 false）；字段形状不变。
 
 ### 3.0a v0.12 L4 审计线（journal 的机器可读部分）
 

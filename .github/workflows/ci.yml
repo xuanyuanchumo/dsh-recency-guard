@@ -31,10 +31,10 @@ jobs:
         node: ['22', '24']
     steps:
       - name: 检出
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Node ${{ matrix.node }}
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: ${{ matrix.node }}
           cache: npm
@@ -75,10 +75,10 @@ jobs:
     runs-on: windows-latest
     steps:
       - name: 检出
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Node 24
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: '24'
           cache: npm
@@ -99,7 +99,7 @@ jobs:
           Write-Output "artifact: $tgz ($((Get-Item $tgz).Length) bytes, sha256 $hash)"
 
       - name: 上传可安装产物
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: dsh-recency-guard-tarball
           path: ${{ steps.pack.outputs.tgz }}

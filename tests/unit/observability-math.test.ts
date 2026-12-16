@@ -452,6 +452,25 @@ function main(): void {
   check('computeMetrics 快照带控制带', rich.controlBand !== undefined)
   const bareBand = computeMetrics([], 0, [], BASE).controlBand
   check('全空观测 ⇒ 快照控制带不可判定', !bareBand.defined)
+  // cycle-31：上越界（间隔异常变长）曾被报成「过程受控、均在带内」。
+  // 构造：4 个 1s 间隔 + 1 个 1000s 间隔 ⇒ x̄=200.8s，MR̄=249.75s，
+  // σ̂=221.41s，UCL=865.03s < 1000s ⇒ 第 5 个间隔越过 UCL、LCL 被夹到 0。
+  const bandSparser = controlBand(timesFromGaps([1000, 1000, 1000, 1000, 1_000_000]))
+  check('变稀过程 ⇒ 控制带可判定', bandSparser.defined && bandSparser.value !== null)
+  check(
+    '变稀过程 ⇒ 上越界点名第 5 个间隔、下越界为空',
+    bandSparser.value !== null &&
+      bandSparser.value.upperBreaches.length === 1 &&
+      bandSparser.value.upperBreaches[0] === 4 &&
+      bandSparser.value.breaches.length === 0,
+    bandSparser.value,
+  )
+  check(
+    '变稀过程 ⇒ label 说失控（变稀）且不冒充「受控」',
+    bandSparser.value !== null && bandSparser.value.label.includes('变稀') && !bandSparser.value.label.includes('受控'),
+    bandSparser.value?.label,
+  )
+  check('受控过程 ⇒ 上越界为空（双侧都在带内才敢说受控）', bandSteady.value !== null && bandSteady.value.upperBreaches.length === 0)
 
   console.log('\n== 马尔可夫转移矩阵 ==')
   // 健康值守模式：monitoring 大概率回自己，偶尔崩一次走完整恢复链。
@@ -484,6 +503,33 @@ function main(): void {
   // 白名单外迁移被丢弃且如实计数。
   const mkJunk = markovAnalysis([{ from: 'monitoring', to: 'atlantis' }, { from: 'monitoring', to: 'monitoring' }])
   check('马尔可夫：白名单外迁移被丢弃', mkJunk.samples === 1 && mkJunk.label.includes('白名单外'), mkJunk.label)
+  // cycle-31：幂法曾复用展示层四位小数概率（1/3 → 0.3333，行和 0.9999），
+  // 每轮漏 0.01% 概率质量 ⇒ 平稳分布和 0.9941、伪「未收敛」。
+  // 三分循环链：monitoring 等概率去 {monitoring, crashed, deciding}，
+  // crashed/deciding 都回 monitoring ⇒ 闭类平稳占比 0.6/0.2/0.2，
+  // 乘均匀初始 0.5 ⇒ monitoring 0.3 / crashed 0.1 / deciding 0.1。
+  const thirds: Array<{ from: string; to: string }> = []
+  for (let i = 0; i < 30; i += 1) {
+    thirds.push(
+      { from: 'monitoring', to: 'monitoring' },
+      { from: 'monitoring', to: 'crashed' },
+      { from: 'monitoring', to: 'deciding' },
+      { from: 'crashed', to: 'monitoring' },
+      { from: 'deciding', to: 'monitoring' },
+    )
+  }
+  const mkThirds = markovAnalysis(thirds)
+  check('马尔可夫：三分链（1/3 分流）⇒ 幂法收敛', mkThirds.converged && mkThirds.stationary !== null, mkThirds.label)
+  check(
+    '马尔可夫：三分链平稳分布不丢质量（monitoring 0.3 / crashed 0.1 / deciding 0.1）',
+    mkThirds.stationary?.monitoring === 0.3 && mkThirds.stationary?.crashed === 0.1 && mkThirds.stationary?.deciding === 0.1,
+    mkThirds.stationary,
+  )
+  check(
+    '马尔可夫：行概率仍按四位小数展示（0.3333，不因内部精确矩阵而改变）',
+    mkThirds.rows.find((row) => row.stage === 'monitoring')?.probabilities?.crashed === 0.3333,
+    mkThirds.rows.find((row) => row.stage === 'monitoring')?.probabilities,
+  )
   // 快照接线：transition 投影直接进快照（markovAnalysis 由 snapshot.ts 消费，
   // 这里只需确认同一实现被引用，防止模块被 tree-shake 出测试面）。
 
@@ -530,6 +576,16 @@ function main(): void {
   check('加载：持续变慢 ⇒ 预警', loadSlow.value !== null && loadSlow.value.alert === true, loadSlow.value)
   check('加载：持续变慢 ⇒ EWMA 1717ms 越过 UCL 1015ms', loadSlow.value?.levelMs === 1717 && loadSlow.value?.upperMs === 1015, loadSlow.value)
   check('加载：持续变慢 ⇒ label 带「预警」与白盒数值', (loadSlow.label ?? '').includes('预警') && (loadSlow.label ?? '').includes('UCL'))
+  // cycle-31：EWMA 低于 LCL（加载变快）时旧 label 仍写「在带内」。
+  const loadFastTimes = [...loadSteadyTimes, 700, 700, 700]
+  const loadFast = loadTimeEwma(loadFastTimes)
+  check('加载：持续变快 ⇒ 不预警（变快不是风险）', loadFast.value !== null && loadFast.value.alert === false, loadFast.value)
+  check('加载：持续变快 ⇒ EWMA 837ms 低于 LCL 987ms', loadFast.value?.levelMs === 837 && loadFast.value?.lowerMs === 987, loadFast.value)
+  check(
+    '加载：低于 LCL ⇒ label 如实报「低于下控制限」而不是「在带内」',
+    (loadFast.label ?? '').includes('低于下控制限') && !(loadFast.label ?? '').includes('带内'),
+    loadFast.label,
+  )
   // 非有限/负值污染必须被剔除，否则 median/MAD 会被 NaN 污染成 NaN。
   const loadDirty = loadTimeEwma([1000, -5, Number.NaN, 1010, 990, 1005, 995, 1002])
   check('加载：负值与 NaN 被剔除（剩 6 个样本）', loadDirty.sampleSize === 6, loadDirty.sampleSize)

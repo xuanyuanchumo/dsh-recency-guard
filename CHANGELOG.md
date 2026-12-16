@@ -8,6 +8,51 @@
 `docs/agents/design.md` 的各版本章节里；自 0.20.0 起统一收拢到本文件，
 避免「三处版本叙述各说各话」。
 
+## [0.20.4] - 2026-12-16（未发布；待 `v0.20.4` tag 流水线发布）
+
+本轮主题：**数学模型读数的诚实性与数值正确性**（审计 cycle-31）。不新增能力，
+修掉三处「读数与标签互相矛盾 / 迭代精度泄漏」的模型缺陷，并把 CI/Release 的
+官方 Action 升到 v7（Node 24 运行时）。
+
+### Fixed
+
+- **cycle-31 审计：控制带只算下越界，上越界被写成「过程受控、均在带内」**：
+  休哈特单值-MR 图的双侧控制限都承载「特殊原因」信号，旧实现只看 `gap < LCL`，
+  一个异常变长的间隔（崩溃变稀）会得到 `breaches: []` 与「过程受控：N 个间隔均在
+  [LCL, UCL] 带内」的假陈述。现在 `ControlBand` 新增 `upperBreaches: number[]`
+  （上越界间隔序号），「过程受控」只在**双侧**都没有越界时成立；label 分别给出
+  「失控（变密）」「失控（变稀）」「失控（变密 + 变稀）」三种结论与白盒数值。
+  兼容性：只增字段（快照 JSON 向后兼容），`breaches` 语义不变（下越界）。
+- **cycle-31 审计：马尔可夫平稳分布的幂法用四位小数取整概率，概率质量泄漏**：
+  `markovAnalysis` 的幂法直接乘展示层 `row.probabilities`（1/3 → 0.3333，行和
+  0.9999），每轮漏掉 0.01% 概率质量 —— 实测三分循环链平稳分布和 0.9941、
+  `monitoring` 0.2964 而非 0.3、`converged:false` 的伪「未收敛」。现在幂法改用
+  内部**精确**转移矩阵 `counts / total`（无迁出阶段仍按吸收态自环 1），展示字段
+  `probabilities` 保持四位小数不变；实测同一三分链 `converged:true`、
+  `monitoring 0.3 / crashed 0.1 / deciding 0.1`。
+- **cycle-31 审计：加载耗时 EWMA 低于 LCL 时仍写「在带内」**：`loadTimeEwma`
+  的 `alert` 只看向上越界（变快不是风险，语义正确），但 label 在
+  `level < LCL` 时仍声称「在 [LCL, UCL]ms 带内」。现在该分支如实输出
+  「低于下控制限（变快，非风险）：EWMA … < LCL …」，受控文案只在带内时出现。
+
+### Changed
+
+- **CI / Release 的官方 Action 升到 v7**：`actions/checkout@v7`（v7.0.1）、
+  `actions/setup-node@v7`（v7.2.0）、`actions/upload-artifact@v7`（v7.0.2），
+  消除 v4 在 Node 24 runner 上的 Node 20 弃用注解。已核对三者 `action.yml`
+  仍接受本仓库用到的输入（`fetch-depth` / `node-version` / `cache` /
+  `registry-url` / `name` / `path` / `if-no-files-found` / `retention-days`）；
+  checkout v7 的禁 fork PR（`pull_request_target`/`workflow_run`）行为与本仓库
+  `push`/`pull_request` 触发面不冲突。
+
+### Tests
+
+- `tests/unit/observability-math.test.ts`：新增 10 条回归断言 —— 变稀过程上越界
+  点名第 5 个间隔且 label 不冒充受控；受控过程上越界为空；三分循环链幂法收敛
+  且平稳分布 0.3/0.1/0.1（展示概率仍是 0.3333）；持续变快 EWMA 837ms < LCL 987ms
+  且 label 报「低于下控制限」。测试文件基线仍为 **102/102 全绿**（Core 50 /
+  Host 11 / Client 30 / Contract 11）。
+
 ## [0.20.3] - 2026-12-15（已发布；npm `latest`，shasum `13cfbc21af7da65cc14cd19d58edec197594c0ef`）
 
 本轮主题：**结构收口与清单机器门**（审计 cycle-25）。不新增能力，关闭 TD-6

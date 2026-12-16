@@ -162,7 +162,7 @@ const withBand = metricRows(
       intervalTrend: notDetermined('间隔 < 2'),
       controlBand: {
         defined: true,
-        value: { center: 60000, upper: 120000, lower: 0, breaches: [], label: '过程受控' },
+        value: { center: 60000, upper: 120000, lower: 0, breaches: [], upperBreaches: [], label: '过程受控' },
         label: '过程受控',
         reason: null,
       },

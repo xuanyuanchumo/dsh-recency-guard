@@ -734,3 +734,16 @@ curl -s -o /dev/null -w "%{http_code}" http://127.0.0.1:55312/recency-guard/api/
 | 从 npm 安装真机 | 新建 `sb-rg-c31`（只依赖 `dsh-recency-guard: 0.20.3`，registry 安装），宿主 `0.3.0-rc.2` 启动：快照 `plugin=0.20.3`、`host=0.3.0-rc.2`、`25/14`、`gaps=[]`、`stale=null`、`snapshotMs=10` | ✅ 原始「组件启用失败 / 兼容上界」现场闭环 |
 | tag 重指 | `v0.20.3` 原指向 `35ef093`（cycle-25），该版本从未上 npm、也没有 GitHub Release；发布前删除并在 `b0d4b8c` 重建，Release 正文/资产都指向最终提交 | ⚠️ 仅限「首次发布前」；一旦有发布物，tag 不可再移动 |
 | 注解 | Actions 提示 `checkout@v4` / `setup-node@v4` / `upload-artifact@v4` 仍以 Node 20 为目标、被强制跑在 Node 24；当前不影响结果，升级 action 主版本时一并处理 | ⚠️ 非阻塞 |
+
+#### 8.18 cycle-31 数学模型诚实性与数值修正（2026-12-16）
+
+| 项 | 观测 | 结论 |
+| --- | --- | --- |
+| 静态验证 | `npm run lint` 0；`npm run build` 成功（host 402.4kb / client 355.3kb）；`npm test` **102/102**（Core 50 / Host 11 / Client 30 / Contract 11）；`node scripts/release-check.mjs --require-dist` ALL PASS | ✅ |
+| 控制带双侧越界 | `tests/unit/observability-math.test.ts`：`[1s×4, 1000s]` ⇒ `upperBreaches=[4]`、`breaches=[]`、label「过程失控（变稀）…高于 UCL …」不含「受控」；稳定序列 `upperBreaches=[]`；旧断言（受控/骤缩/倒序/全等）全部保留通过 | ✅ TD-48 |
+| 马尔可夫精确矩阵 | 三分循环链（30×5 条迁移）：修前 `converged=false`、平稳分布和 `0.9941`、`monitoring 0.2964`；修后 `converged=true`、`monitoring 0.3 / crashed 0.1 / deciding 0.1`，展示概率仍 `0.3333` | ✅ TD-49 |
+| 加载耗时 EWMA 标签 | `[1000,1010,990,1005,995,1002,998,1001,700,700,700]`：`alert=false`、`levelMs=837 < lowerMs=987`、label「加载耗时低于下控制限（变快，非风险）：EWMA 837ms < LCL 987ms…」且不含「带内」 | ✅ TD-50 |
+| 沙箱 tarball 形态 | `npm pack` 0.20.4（367,322 B，sha1 `2ece4004…`）→ 新 profile `sb-rg-c32`（只依赖 tarball，`npm install` 干净安装）在宿主 `0.3.0-rc.2` 启动（端口 3087）：快照 200、`pluginVersion=0.20.4`、`hostVersion=0.3.0-rc.2`、`capability=25/14`、`gaps=[]`、`journalMalformed=0`、`buildFreshness={stale:null,builtVersion:0.20.4}`、`snapshotMs=19`；`graph/archives/isolation/lifecycle` 全 200（graph 25 节点/54 边/6 列），`GET /action/archive` ⇒ 405 | ✅ 发布形态可在真宿主加载 |
+| 沙箱 link 形态 | `sb-rg-c23`（`link:D:/Projects/TraeProjects/dsh-recency-guard`，端口 3083）：快照 200、`pluginVersion=0.20.4`、`hostVersion=0.3.0-rc.2`、`snapshotMs=5`、`buildFreshness={stale:false,builtAt:2026-12-16T05:50:16Z,builtVersion:0.20.4}`、`25/14`、`gaps=[]` | ✅ 链接形态与构建新鲜度判定同步 |
+| 桌面真机现场 | 桌面宿主 `pid=11112` 监听 3081 仍在运行（不带 token 访问 `/recency-guard/api/snapshot` ⇒ 401，鉴权在岗）；`desktop/node_modules/dsh-recency-guard` Junction → 本仓库，解析 `package.json.version=0.20.4`。桌面进程启动于 12:50（`bundleStamps['dsh-recency-guard']=0.20.3\|…`），本轮**未强杀/重启**桌面（其 boot 观察中 1/2 轮，强杀会把异常终止计数推到 2/2 并留下 `~/.dsh/env/.dsh-env.owner`，见 TD-45）；下次正常退出重启即载入 0.20.4 并记 `update dsh-recency-guard 0.20.4 runtime-stamp` | ⚠️ 桌面宿主沿用 12:50 启动的 0.20.3 进程；新产物已由两个真宿主沙箱（link + tarball）验证 |
+| 实验：窗口关闭≠退出 | 对桌面主窗口（pid 13128）调用 `CloseMainWindow()` 只隐藏到托盘（pid 11112 仍存活、3081 仍监听、`~/.dsh/env/.dsh-env.owner` 未释放）；再启动 exe 恢复原窗口（单实例）。因此本轮无法用「关窗口」做桌面重启 | ⚠️ 记录为宿主行为；未强杀 |

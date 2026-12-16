@@ -1,4 +1,4 @@
-# 架构与功能域划分（v0.20.3）
+# 架构与功能域划分（v0.20.4）
 
 > 本文回答一件事：**`src/` 为什么这样分**。
 > 它不是目录说明书，而是「每条边界在防哪种缺陷」的论证。
@@ -78,7 +78,7 @@ adapter 收口层有真实消费方。这与 client/host 边界测试是同一�
 | [`../../dsh-plugin.json`](../../dsh-plugin.json) | 社区 manifest 生态（draft v0.15） | `facets.host.entry` / `requires.contracts` / `permissions` / `contributes`（工具、面板席位、路由） |
 
 两者**不是**替换关系：`package.json` 是安装契约，`dsh-plugin.json` 是可审计的能力与权限声明。
-版本必须同源（`0.20.3`），且 `dsh-plugin.json` 里每个字段都要能在代码里 grep 到依据——
+版本必须同源（`0.20.4`），且 `dsh-plugin.json` 里每个字段都要能在代码里 grep 到依据——
 写不出依据的字段宁可删掉，也不编。v0.20.3 起 `dsh-plugin.json` 的 `x-routes` / 工具名 /
 面板 id 由 `tests/contract/capability.test.ts` 与真实注册面逐条比对，清单漂移会直接红。
 

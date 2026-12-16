@@ -15,6 +15,14 @@
 为什么只在 `windows-latest` 跑：README 明确写的是「Windows 真机实测，Linux / macOS 未验证」。
 用 ubuntu 跑绿会制造一个项目自己不敢承诺的平台结论；Node 22 对齐开发机、24 对齐宿主运行时（`v24.22.3`）。
 
+官方 Action 统一用移动主标签 **v7**（cycle-31 升级，TD-51）：`actions/checkout@v7`（v7.0.1）、
+`actions/setup-node@v7`（v7.2.0）、`actions/upload-artifact@v7`（v7.0.2）。v4 在 Node 24 runner 上
+会给出「以 Node 20 为目标被强制在 Node 24 跑」的弃用注解；v7 全部以 Node 24 为运行时，
+且三者 `action.yml` 仍接受本仓库用到的输入（`fetch-depth` / `node-version` / `cache` /
+`registry-url` / `name` / `path` / `if-no-files-found` / `retention-days`）。
+checkout v7 新增的「禁止 fork PR 的 `pull_request_target` / `workflow_run` 检出」与本仓库
+`push` / `pull_request` 触发面不相交。升级 action 主版本前先核对上述输入面，再让 `main` 的 CI 实跑验收。
+
 Host / Contract 层需要 `runtime/`（真实宿主清单与 harness 包）。托管 runner 上没有 DSH 桌面安装，
 所以流水线在测试前跑 `node scripts/ci-runtime.mjs`：从 npm 拉 `@deepseek-ai/dsh@0.3.0-rc.2`
 （公开包）解到 `runtime/dsh`，再装最小 harness（cordis / loader / app-boot / schemastery 等）

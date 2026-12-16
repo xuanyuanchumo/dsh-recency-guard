@@ -165,7 +165,7 @@ export interface LoadTimeBand {
   baselineMs: number
   /** 上控制限 UCL（毫秒）；`levelMs > upperMs` ⇒ 加载变慢预警。 */
   upperMs: number
-  /** 下控制限 LCL（毫秒，夹到 ≥ 0）：白盒对照用，**不参与预警**（变快不是风险）。 */
+  /** 下控制限 LCL（毫秒，夹到 ≥ 0）：不参与预警（变快不是风险），但 EWMA 低于它时 label 如实报「低于下控制限」而不是冒充「在带内」。 */
   lowerMs: number
   /** 稳健标准差 σ̂（毫秒）。 */
   sigmaMs: number
@@ -266,7 +266,9 @@ export function loadTimeEwma(
       ? `加载耗时完全规则（σ̂=0，${samples.length} 次）：零宽带无区分度，不预警`
       : alert
         ? `加载变慢预警：EWMA ${value.levelMs}ms 越过 UCL ${value.upperMs}ms（基线 ${value.baselineMs}ms、σ̂ ${value.sigmaMs}ms〔${scale.estimator}〕、${samples.length} 次样本）`
-        : `加载耗时受控：EWMA ${value.levelMs}ms 在 [${value.lowerMs}, ${value.upperMs}]ms 带内（基线 ${value.baselineMs}ms、${samples.length} 次样本）`
+        : level < lower
+          ? `加载耗时低于下控制限（变快，非风险）：EWMA ${value.levelMs}ms < LCL ${value.lowerMs}ms（基线 ${value.baselineMs}ms、${samples.length} 次样本）`
+          : `加载耗时受控：EWMA ${value.levelMs}ms 在 [${value.lowerMs}, ${value.upperMs}]ms 带内（基线 ${value.baselineMs}ms、${samples.length} 次样本）`
   return definedMetric(value, label, meta({ samples: samples.length, halfLife, lambda: round4(lambda), baselineMs: value.baselineMs, sigmaMs: value.sigmaMs, upperMs: value.upperMs, estimator: scale.estimator, ratio, alerted: alert ? 1 : 0 }, samples.length))
 }
 
