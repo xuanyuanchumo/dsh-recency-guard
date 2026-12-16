@@ -8,7 +8,7 @@
 `docs/agents/design.md` 的各版本章节里；自 0.20.0 起统一收拢到本文件，
 避免「三处版本叙述各说各话」。
 
-## [0.20.4] - 2026-12-16（未发布；待 `v0.20.4` tag 流水线发布）
+## [0.20.4] - 2026-12-16（已发布；npm `latest`，shasum `f0589a53ee7f8b8b0a5e43b4bab38cea1c626f41`）
 
 本轮主题：**数学模型读数的诚实性与数值正确性**（审计 cycle-31）。不新增能力，
 修掉三处「读数与标签互相矛盾 / 迭代精度泄漏」的模型缺陷，并把 CI/Release 的
@@ -43,7 +43,11 @@
   仍接受本仓库用到的输入（`fetch-depth` / `node-version` / `cache` /
   `registry-url` / `name` / `path` / `if-no-files-found` / `retention-days`）；
   checkout v7 的禁 fork PR（`pull_request_target`/`workflow_run`）行为与本仓库
-  `push`/`pull_request` 触发面不冲突。
+  `push`/`pull_request` 触发面不冲突。实跑验收：CI run `49731006592`
+  （verify node 22/24 与 package (main) 全绿，0 annotations）、Release run
+  `49731534525`（publish + GitHub Release 全绿）；npm `latest=0.20.4`
+  （13 文件、provenance），从 registry 干净安装到 `sb-rg-c33` 后在宿主
+  `0.3.0-rc.2` 上快照 `25/14`、`gaps=[]`、`snapshotMs=4`。
 
 ### Tests
 

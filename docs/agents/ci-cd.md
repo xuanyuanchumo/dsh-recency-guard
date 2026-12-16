@@ -95,6 +95,12 @@ npm view dsh-recency-guard version dist-tags --json --registry=https://registry.
 Release run `49469610386`（publish + Release 全绿）；npm 侧 `latest=0.20.3`。
 从 registry 安装到干净 profile（`sb-rg-c31`）后在宿主 `0.3.0-rc.2` 上快照 `25/14`、`gaps=[]`。
 
+v7 升级后实跑（2026-12-16，0.20.4）：CI run `49731006592`（verify node 22/24 与
+package (main) 全绿）、Release run `49731534525`（publish + Release 全绿）；
+四个 check-run 的 `annotations_count` 均为 **0**（v4 的 Node 20 弃用注解消失）；
+npm 侧 `latest=0.20.4`（shasum `f0589a53ee7f8b8b0a5e43b4bab38cea1c626f41`、13 文件）。
+从 registry 安装到干净 profile（`sb-rg-c33`）后在宿主 `0.3.0-rc.2` 上快照 `25/14`、`gaps=[]`、`snapshotMs=4`。
+
 **只想演练、不发布**：
 
 ```bash
