@@ -320,6 +320,12 @@
   font-size: var(--dsw-font-xs-13, 13px);
 }
 
+.rg-confirm .rg-confirm-hint {
+  flex-basis: 100%;
+  color: var(--dsw-alias-label-secondary);
+  font-size: var(--dsw-font-xs-12, 12px);
+}
+
 .rg-error {
   margin: 0;
   padding: 10px 12px;

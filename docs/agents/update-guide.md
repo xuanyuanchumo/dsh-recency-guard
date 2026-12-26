@@ -61,7 +61,7 @@ ANIC eval-runner 以版本变化作为评估缓存失效信号之一，版本没
 6. 版本号 patch +1（示例 0.11.1）→ **改四锚点** → 测试/构建 → `git tag v<version>` → npm publish → GitHub release
    （顺序见 §2；先 publish 后改锚点会造出仓库里不存在的版本）。
 
-## 3.2 更新到桌面端 dsh（两种路径）
+## 3.2 更新到桌面端 dsh（三种路径）
 
 ### 路径 A：npm 发布后更新（推荐，生产形态）
 
@@ -106,7 +106,29 @@ dsh plugin --profile desktop add file:/D/Projects/TraeProjects/dsh-recency-guard
 ```
 
 本地直装**必须先 build**：`dsh plugin add file:` 只跑 `files` 里声明的产物拷贝，
-不执行构建；`dist/` 过期会装进旧代码。
+不执行构建；`dist/` 过期会装进旧代码。（`npm install` 会顺带触发 `prepare` 构建一次，
+但改了源码后仍要显式重跑 `npm run build`。）
+
+### 路径 C：GitHub 源码安装与热更新（桌面端）
+
+不经过 npm 发版，直接从 GitHub 源码提交安装；`dist/` 不入库，由 `package.json` 的
+`prepare -> node scripts/build.mjs` 在安装期现场构建（自包含、cwd 无关，只依赖 esbuild）：
+
+1. 取完整 40 位 commit：`git ls-remote https://github.com/xuanyuanchumo/dsh-recency-guard.git refs/heads/main`。
+2. 桌面端 **Plugins → 安装插件 → Git 仓库** 粘贴 `github:xuanyuanchumo/dsh-recency-guard#<40位commit>`；
+   CLI 等价于 `dsh plugin --profile <沙箱profile> add github:xuanyuanchumo/dsh-recency-guard#<commit>`。
+3. 首次安装会被 pnpm 依赖脚本闸门拦下：桌面端点 **「允许这些脚本并重试」**；CLI 把报错里打印的
+   确切包键写入 profile 的 `pnpm-workspace.yaml` 的 `allowBuilds:` 后重试（键按报错原文复制，会钉 commit）。
+4. 更新 Git 副本：Discover 中插件索引若给出同仓库、同目录、钉完整 commit 的新 spec，点更新；
+   或卸载后以新 commit 重装。插件管理器走 `updateBundle`（Git 副本）或 remove + install：
+   先停旧实例、再装新提交并重跑 `prepare`；有 HMR 时由 `reconcileProfile` 热替换，无需重启；
+   失败时回滚旧副本。没有 HMR / `package-moved` / 不可热替换模块会返回 `restart-required`。
+5. 移到新 commit 后 `allowBuilds` 旧键不再覆盖新键，更新时会再次要求批准；这是 pnpm 对
+   Git 依赖按提交授权的安全边界，不是插件故障。
+
+> 面板「重载插件」/`guard.govern.reload` 只重读当前安装目录磁盘上的 `dist`，不会拉取新提交；
+> packaged 副本（npm 或 GitHub `prepare` 后只有 `dist/` 无 `src/`）会在确认条与
+> `status.reload.installMode === 'packaged'` 明确提示走重新安装 + HMR。
 
 ## 3.3 宿主起不来时的离线救火（可写 rescue，v0.16）
 
@@ -139,11 +161,17 @@ node bin/rescue.mjs restore --profile-dir "<profile目录>" --resume --yes
 
 ## 4. 热更新重载
 
-- 改动只涉及 `dist/`（重新 build 后）时，可在桌面端会话调用 anic 同款重载面：
-  插件管理器里 disable → enable 即重载 client bundle（无需重启宿主）。
-- 改动涉及 `src/index.ts`（宿主半部）时，**必须重启 dsh**：宿主模块由 Loader
-  在启动期 import，热重载不重跑 `apply()`。
-- 重载纪律（本插件特有）：守护行、journal、分区索引全部在 profile 目录下，
+- **三类触发面**（不要混为一谈）：
+  1. 本地 `link:`/`file:` 改完 `npm run build` 后，点面板「重载插件」或调用
+     `guard.govern.reload`（工具 `reload` action / `POST /recency-guard/api/action/reload`）：
+     先校验产物 freshness 与运行实例 revision，通过后 `hmr.runExclusive(() => reconcileProfile())`；
+     旧实例先把 `in-flight` 落 `reload-history.json`，新实例启动时补记 `reloaded`。
+  2. GitHub 源码安装（Git 副本）：由插件管理器 `updateBundle` 换新 commit（或卸载后重装新 commit），
+     `prepare` 重建 `dist`，HMR 自动热替换；插件自身的 `reload` 只重读当前安装目录的 `dist`，
+     **不能**拉取 GitHub 新提交（packaged 副本会在确认条和 `status.reload.installMode` 说明）。
+  3. 宿主没有 `hmr` 服务（headless/SDK）或 HMR 报告不可热替换：动作返回 `unavailable` 或
+     管理器返回 `restart-required`，按提示人工重启；本插件不硬 inject `hmr`。
+- 重载纪律（本插件特有）：守护行、journal、分区索引、重载史账全部在 profile 目录下，
   重载/重启都不丢；但**崩溃路径上的状态只认磁盘**——任何「先改内存再落盘」的
   改法都违反本插件的同步 IO 铁律。
 

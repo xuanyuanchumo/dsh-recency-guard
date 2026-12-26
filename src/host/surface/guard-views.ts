@@ -6,7 +6,7 @@ import { RecencyFacts } from '../guard/recency-facts.ts'
 // schemastery 是**可选** peer：静态 import 会在缺失时让整个插件 require 崩，
 // 因此改由下方 `loadSchemastery()` 惰性解析 + 纯对象降级（v0.13 安装不崩修复）。
 import { readHostVersion, safeVersion } from '../core/self-describe.ts'
-import { probeHmr, reloadSummary, selfPluginRoot, type ReloadSummary } from '../core/reload-self.ts'
+import { installModeOf, probeHmr, reloadSummary, selfPluginRoot, type ReloadSummary } from '../core/reload-self.ts'
 // The runtime version is a detail, not a hard dependency: the import is
 // resolved lazily so a missing optional peer can never stop the plugin from
 // loading.
@@ -87,9 +87,13 @@ export class GuardViews extends RecencyFacts {
     const recentEvents = journalTail
       .slice(-40)
       .map((e) => ({ t: e.t, kind: e.kind, bundle: e.bundle, detail: e.detail }))
+    // 面板重载确认条只消费安装形态；复用 60s 缓存的构建新鲜度，避免每 5s
+    // 轮询都递归扫 src/。stale/revision 仍来自同一份事实，不另算一套。
+    const fresh = this.buildFreshness()
     return buildPanelSnapshot({
       profile: this.profileName,
       projectKey: this.projectKey,
+      reload: { stale: fresh.stale, revision: fresh.revision, installMode: installModeOf(fresh), hmr: probeHmr(this.ctx) },
       stage: this.machine.stage,
       transitions: this.machine.transitions,
       // v0.18 T16-14：执行动作的操作记录上屏（用户要求「插件的执行一定要有

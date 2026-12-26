@@ -543,6 +543,9 @@ export function GuardPanel(props: GuardPanelProps): ReactElement {
           <p>
             {pendingAction.action === 'reload' ? t('panel.reloadConfirm') : t('panel.archiveConfirm')}
           </p>
+          {pendingAction.action === 'reload' && snapshot?.reload?.installMode === 'packaged' && (
+            <p className="rg-confirm-hint">{t('panel.reloadPackagedHint')}</p>
+          )}
           <button
             type="button"
             className={pendingAction.action === 'archive' ? 'rg-button rg-button-danger' : 'rg-button'}

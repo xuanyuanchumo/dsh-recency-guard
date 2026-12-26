@@ -79,6 +79,66 @@ dsh plugin --profile <profile名> add dsh-recency-guard@latest
 不要把它写成已上线。**
 可在 dsh 的 **Plugins → Discover** 或 dsh-market 中搜索 `recency-guard` 安装。
 
+### GitHub 源码安装（DSH 桌面端）
+
+GitHub spec 拉取的是**源码提交**而不是 npm 预构建包；本仓库不把 `dist/` 入库，由
+`package.json` 的 `prepare` 在安装期运行 `node scripts/build.mjs` 现场构建
+`dist/index.js` / `dist/client.js`（只依赖 esbuild 与 Node 内置模块，cwd 无关）。
+适合桌面端直接安装/跟踪开发提交，不依赖 npm 发版。
+
+1. 取**完整 40 位 commit**（不要用分支名或 tag：桌面端只把钉完整 commit 的 Git 副本标为可更新，也便于审计与回滚）：
+
+   ```bash
+   git ls-remote https://github.com/xuanyuanchumo/dsh-recency-guard.git refs/heads/main
+   ```
+
+2. 在桌面端 **Plugins → 安装插件 → Git 仓库** 粘贴：
+
+   ```text
+   github:xuanyuanchumo/dsh-recency-guard#<commit>
+   ```
+
+   CLI 等价写法（`--profile` 必须放在 `add` 前）：
+
+   ```bash
+   dsh plugin --profile <profile名> add github:xuanyuanchumo/dsh-recency-guard#<commit>
+   ```
+
+3. 首次安装会被 pnpm ≥10 的依赖构建脚本闸门拦下（这是安全设计，不是插件报错）：
+   桌面端会列出待批准的包键并提供 **「允许这些脚本并重试」**；CLI 则把 pnpm 报错里打印的**确切包键**写进该
+   profile 的 `pnpm-workspace.yaml` 后重试：
+
+   ```yaml
+   allowBuilds:
+     # 键按 pnpm 报错原文复制（Git 托管包会钉到本次 commit）
+     "<pnpm 打印的 dsh-recency-guard GitHub 键>": true
+   ```
+
+   批准即授权该 commit 的安装期脚本在本机以当前用户权限执行；本仓库的 `prepare` 只运行本地
+   esbuild 打包，不访问网络。**只对可信来源且已核对的 commit 批准。**
+
+4. 安装完成时 `dist/` 已由 `prepare` 生成，宿主加载的是该 commit 的构建产物；桌面端 HMR 会热挂载，
+   没有 HMR 的 profile 按提示重启。插件管理器在安装前会做 GitHub 连接检查并有界超时，失败/取消时
+   恢复 `package.json` 与 `pnpm-lock.yaml`。
+
+> 也可用 DSH CLI 的桌面同款机制验证：`dsh plugin --profile <沙箱 profile> add github:...#<commit>`。
+> 源码安装不等于免审批：不提供 `allowBuilds` 时 pnpm 不会运行 `prepare`，安装目录就没有 `dist/`。
+
+### 从 GitHub 热更新（DSH 桌面端）
+
+- **Git 副本是不可变提交快照**：GitHub 仓库继续提交不会自动改写本地已装副本；本插件面板的
+  「重载插件」/`guard.govern.reload` 只重读当前安装目录磁盘上的 `dist`（适合 `link:`/`file:` 构建后热重载），
+  **不会拉取 GitHub 新提交**；packaged 副本会在确认条与 `status.reload.installMode` 明确提示走重新安装。
+- **桌面端更新方式**：
+  - 若插件索引/Discover 以 Git 版本列出该仓库，点更新即可；插件管理器用 `updateBundle(name, version, { spec })`
+    把 Git 副本替换为**同一仓库、同一目录、钉完整 commit** 的新 spec（分支/tag 不满足可更新条件）。
+  - 或先在插件页卸载，再用新 commit 重装：`github:xuanyuanchumo/dsh-recency-guard#<new-commit>`。
+- **热替换闭环**：更新/重装会先停止旧实例，再安装新提交并由 `prepare` 重新构建 `dist`；桌面 profile 默认带
+  `@deepseek-ai/dsh-hmr`，完成后由 `reconcileProfile` 热替换，**无需重启宿主**；没有 HMR 或新模块无法热替换时，
+  插件管理器返回 `restart-required` 并按提示重启。新版本启动失败会自动回滚旧副本（Git 副本按旧保存 spec 重装）。
+- **新 commit 需要重新批准构建脚本**：`allowBuilds` 键把 Git 包钉到提交，移到新 commit 后旧批准不覆盖新键；
+  更新时会再次出现「允许这些脚本并重试」，这是预期行为。Git 主机不可达或连接检查超时时，更新会在移除旧版本前中止。
+
 ### 手动 / 本地源码（开发）
 
 ```bash

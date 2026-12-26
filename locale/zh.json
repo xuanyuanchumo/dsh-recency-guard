@@ -19,6 +19,7 @@
     "recover": "立即恢复",
     "reload": "重载插件",
     "reloadConfirm": "重新加载守护插件产物？面板会短暂断开再恢复。",
+    "reloadPackagedHint": "当前是打包安装副本（无 src/）：重载只重读磁盘上的 dist。升级 GitHub/npm 版本请重新安装目标版本，桌面端 HMR 会热替换。",
     "reloadDefaultReason": "面板手动重载",
     "reenable": "重新启用",
     "empty": "暂无数据",

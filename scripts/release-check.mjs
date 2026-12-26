@@ -115,6 +115,24 @@ console.log('\n== 发布物形态 ==')
   }
 }
 
+console.log('\n== GitHub 源码安装（prepare） ==')
+{
+  check(
+    'package.json.scripts.prepare 指向自包含构建脚本',
+    pkg.scripts?.prepare === 'node scripts/build.mjs',
+    pkg.scripts?.prepare,
+  )
+  check('scripts/build.mjs 存在', existsSync(join(repoRoot, 'scripts', 'build.mjs')))
+  check('README 记录 GitHub 钉 commit 安装', readme.includes('github:xuanyuanchumo/dsh-recency-guard#<commit>'))
+  check('README 记录 pnpm allowBuilds 授权', readme.includes('allowBuilds'))
+  const dshPeers = Object.entries(pkg.peerDependencies ?? {}).filter(([name]) => name.startsWith('@deepseek-ai/dsh-'))
+  check(
+    'DSH peer 声明不设宿主版本上界',
+    dshPeers.length > 0 && dshPeers.every(([, range]) => typeof range === 'string' && !range.includes('<') && !range.includes('||')),
+    Object.fromEntries(dshPeers),
+  )
+}
+
 if (tag !== null) {
   console.log(`\n== 发布 tag（${tag}） ==`)
   const tagVersion = tag.startsWith('v') ? tag.slice(1) : tag

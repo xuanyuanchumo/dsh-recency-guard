@@ -26,6 +26,12 @@ function check(name: string, cond: boolean, detail?: unknown) {
 
 const here = fileURLToPath(new URL('.', import.meta.url))
 const panelSource = readFileSync(join(here, '..', '..', 'src/client/panel/GuardPanel.tsx'), 'utf8')
+const zhLocale = JSON.parse(readFileSync(join(here, '..', '..', 'locale/zh.json'), 'utf8')) as {
+  panel?: Record<string, string>
+}
+const enLocale = JSON.parse(readFileSync(join(here, '..', '..', 'locale/en.json'), 'utf8')) as {
+  panel?: Record<string, string>
+}
 
 console.log('\n== 原生 confirm 不再出现 ==')
 {
@@ -40,6 +46,20 @@ console.log('\n== 内联确认条 ==')
   check('确认按钮调用 runAction', /runAction\(pending\.action/.test(panelSource))
   check('取消只清状态', /setPendingAction\(null\)/.test(panelSource))
   check('reload 与 archive 都走确认条', panelSource.includes("action: 'reload'") && panelSource.includes("action: 'archive'"))
+  check(
+    'reload 确认条只在 packaged 安装形态显示热更新提示',
+    panelSource.includes("pendingAction.action === 'reload' && snapshot?.reload?.installMode === 'packaged'") &&
+      panelSource.includes("t('panel.reloadPackagedHint')"),
+  )
+  check(
+    '热更新提示中英文文案齐备且区分重载 / 重新安装 / HMR',
+    typeof zhLocale.panel?.reloadPackagedHint === 'string' &&
+      zhLocale.panel.reloadPackagedHint.includes('重新安装') &&
+      zhLocale.panel.reloadPackagedHint.includes('HMR') &&
+      typeof enLocale.panel?.reloadPackagedHint === 'string' &&
+      enLocale.panel.reloadPackagedHint.includes('reinstall') &&
+      enLocale.panel.reloadPackagedHint.includes('HMR'),
+  )
 }
 
 console.log(failures === 0 ? '\nALL PASS\n' : `\n${failures} FAILURES\n`)

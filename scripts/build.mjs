@@ -1,5 +1,23 @@
-import { build } from 'esbuild'
+import { readdirSync } from 'node:fs'
 import { readFile, rm, writeFile } from 'node:fs/promises'
+import { dirname, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+// GitHub 源码安装会在 pnpm 的临时检出目录里运行 `prepare -> node scripts/build.mjs`；
+// 用脚本自身位置定位仓库根，避免调用方 cwd 不在包根时写错 dist。
+const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
+process.chdir(root)
+
+let esbuild
+try {
+  esbuild = await import('esbuild')
+} catch (error) {
+  console.error(
+    '[build] 无法加载 esbuild：GitHub 源码安装依赖 devDependencies 构建产物，请确认 npm install 已完成；' +
+      '离线或禁脚本环境请改用 npm/tarball 预构建包。',
+  )
+  throw error
+}
 
 await rm('dist', { recursive: true, force: true })
 
@@ -28,6 +46,7 @@ const hostExternal = [
   '@deepseek-ai/dsh-atomic-write',
 ]
 
+const { build } = esbuild
 const host = await build({
   bundle: true,
   platform: 'node',
@@ -42,7 +61,7 @@ const host = await build({
   },
 })
 
-if (host.errors.length > 0) process.exit(1)
+if (host.errors.length > 0) throw new Error('host build failed')
 
 /**
  * 产出 `dist/host.js` —— `dist/index.js` 的**同内容别名**。
@@ -73,19 +92,6 @@ await writeFile('dist/host.js', await readFile('dist/index.js'))
  * styles.ts 在物化时把它写进 <style id>，与 anic 的 styleId 方案互不冲突。
  */
 const staging = 'dist/.client-cjs.tmp'
-const client = await build({
-  bundle: true,
-  platform: 'browser',
-  target: 'es2022',
-  format: 'cjs',
-  logLevel: 'info',
-  entryPoints: ['src/client/entry.ts'],
-  outdir: staging,
-  external: ['react', 'react/jsx-runtime', 'react-dom'],
-  loader: { '.css': 'text' },
-})
-
-if (client.errors.length > 0) process.exit(1)
 
 /** 把 CJS 产物包成 window.__ModuleLoader__.load({ id, factory })。 */
 function wrapClientModule(cjsBody, id) {
@@ -105,14 +111,28 @@ function wrapClientModule(cjsBody, id) {
   ].join('\n')
 }
 
-const cjsFile = (await import('node:fs')).readdirSync(staging).find((f) => f.endsWith('.js'))
-if (!cjsFile) {
-  console.error('[build] no CJS client output produced')
-  process.exit(1)
+try {
+  const client = await build({
+    bundle: true,
+    platform: 'browser',
+    target: 'es2022',
+    format: 'cjs',
+    logLevel: 'info',
+    entryPoints: ['src/client/entry.ts'],
+    outdir: staging,
+    external: ['react', 'react/jsx-runtime', 'react-dom'],
+    loader: { '.css': 'text' },
+  })
+
+  if (client.errors.length > 0) throw new Error('client build failed')
+
+  const cjsFile = readdirSync(staging).find((file) => file.endsWith('.js'))
+  if (!cjsFile) throw new Error('no CJS client output produced')
+  const cjsBody = await readFile(`${staging}/${cjsFile}`, 'utf8')
+  const name = JSON.parse(await readFile('package.json', 'utf8')).name
+  await writeFile('dist/client.js', wrapClientModule(cjsBody, name))
+} finally {
+  await rm(staging, { recursive: true, force: true })
 }
-const cjsBody = await readFile(`${staging}/${cjsFile}`, 'utf8')
-const name = JSON.parse(await readFile('package.json', 'utf8')).name
-await writeFile('dist/client.js', wrapClientModule(cjsBody, name))
-await rm(staging, { recursive: true, force: true })
 
 console.log('build: host + client ready')

@@ -114,6 +114,7 @@ export interface StatusInput {
   reload?: {
     stale: boolean | null
     revision: string | null
+    installMode: 'workspace' | 'packaged' | 'unknown'
     last: unknown
     historyCount: number
     historyError: string | null

@@ -19,6 +19,7 @@
     "recover": "Recover now",
     "reload": "Reload plugin",
     "reloadConfirm": "Reload the guard plugin bundle? The panel will briefly disconnect and come back.",
+    "reloadPackagedHint": "This is a packaged install (no src/): reload only rereads dist on disk. To upgrade a GitHub/npm build, reinstall the target version; desktop HMR hot-swaps it.",
     "reloadDefaultReason": "manual reload from the panel",
     "reenable": "Re-enable",
     "empty": "No data",

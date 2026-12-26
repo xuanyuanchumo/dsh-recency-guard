@@ -68,6 +68,19 @@ export interface PanelSnapshot {
    * 「文件版本不受支持」，否则数据损坏会被误读成系统正常。
    */
   corrupt: { state: boolean; decision: boolean; snapshot?: boolean; files?: string[] }
+  /**
+   * 构建新鲜度与安装形态（cycle-33）。
+   *
+   * 面板重载确认条据此提示 packaged 副本（npm / GitHub prepare 后只有 dist）
+   * 的升级路径：重载不会拉新 commit，升级需重新安装并由桌面端 HMR 热替换。
+   * 可选：旧夹具缺省时不显示提示。
+   */
+  reload?: {
+    stale: boolean | null
+    revision: string | null
+    installMode: 'workspace' | 'packaged' | 'unknown'
+    hmr: { available: boolean; reason: string }
+  }
   /** profile 名。 */
   profile: string
   /** 当前工作区（分区键）。 */
@@ -301,6 +314,8 @@ export interface PanelSnapshot {
 export interface SnapshotInput {
   profile: string
   projectKey: string
+  /** 可选：旧夹具/跨分区投影缺省时不输出 reload 字段。 */
+  reload?: PanelSnapshot['reload']
   stage: GuardStage
   transitions: readonly StageTransition[]
   /**
@@ -506,6 +521,7 @@ export function buildPanelSnapshot(input: SnapshotInput, now = Date.now()): Pane
 
   return {
     at: new Date(now).toISOString(),
+    ...(input.reload ? { reload: input.reload } : {}),
     profile: input.profile,
     projectKey: input.projectKey,
     stage: input.stage,

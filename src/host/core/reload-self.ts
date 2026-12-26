@@ -255,9 +255,13 @@ export function reloadSelf(ctx: unknown, opts: ReloadSelfOptions): ReloadResult 
       error: null,
     }
     const appended = appendReloadHistory(opts.dir, entry)
+    const packagedHint =
+      installModeOf(fresh) === 'packaged'
+        ? '；当前是打包安装副本（无 src/），GitHub/npm 升级请重新安装目标版本（桌面端 HMR 会热替换），reload 只重读磁盘上已有 dist'
+        : ''
     return {
       action: 'refused',
-      reason: `运行实例已是最新产物（revision ${running}，dist 未变，无需重载）`,
+      reason: `运行实例已是最新产物（revision ${running}，dist 未变，无需重载）${packagedHint}`,
       fromRevision: running,
       stale: false,
       handshake: false,
@@ -322,12 +326,29 @@ export function reloadSelf(ctx: unknown, opts: ReloadSelfOptions): ReloadResult 
   }
 }
 
+/** 安装形态：workspace = 可原地重建；packaged = 只有 dist 的安装副本（npm / GitHub prepare 后）；unknown = 缺产物。 */
+export type InstallMode = 'workspace' | 'packaged' | 'unknown'
+
+/**
+ * 从构建新鲜度判定安装形态（只读、无副作用）。
+ *
+ * GitHub 源码安装经 `prepare` 构建后由 pnpm 按 `files` 白名单打包，安装目录只有
+ * `dist/` 没有 `src/`；npm tarball 同理。两者都不能在安装目录原地 `npm run build`，
+ * 升级必须走插件管理器重新安装（Git 副本由 `updateBundle` 用新 commit 重装）。
+ */
+export function installModeOf(fresh: Pick<BuildFreshness, 'revision' | 'newestSourceAt'>): InstallMode {
+  if (fresh.revision === null) return 'unknown'
+  return fresh.newestSourceAt !== null ? 'workspace' : 'packaged'
+}
+
 /** 只读摘要（面板/工具用；不暴露 hmr 服务对象、不写盘）。 */
 export interface ReloadSummary {
   /** 刻意恒缺省：摘要不泄漏宿主服务对象本身（只读面拿不到可调用句柄）。 */
   hmr?: never
   stale: boolean | null
   revision: string | null
+  /** 当前副本的安装形态；packaged 时 reload 不能拉取新版本，只能重读磁盘 dist。 */
+  installMode: InstallMode
   last: ReloadHistoryEntry | null
   historyCount: number
   historyError: string | null
@@ -343,6 +364,7 @@ export function reloadSummary(dir: string, pluginRoot?: string): ReloadSummary {
   return {
     stale: fresh.stale,
     revision: fresh.revision,
+    installMode: installModeOf(fresh),
     last: history.entries[history.entries.length - 1] ?? null,
     historyCount: history.entries.length,
     historyError: history.error,
