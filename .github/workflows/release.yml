@@ -79,7 +79,7 @@ jobs:
       - name: 打包
         id: pack
         run: |
-          $tgz = (npm pack --silent).Trim()
+          $tgz = (npm pack --silent --ignore-scripts).Trim()
           if (-not (Test-Path $tgz)) { Write-Error "npm pack 未产出 tarball"; exit 1 }
           "tgz=$tgz" >> $env:GITHUB_OUTPUT
           Write-Output "artifact: $tgz ($((Get-Item $tgz).Length) bytes)"
@@ -97,9 +97,9 @@ jobs:
           if ($LASTEXITCODE -eq 0) { Write-Error "dsh-recency-guard@$version 已存在于 registry，拒绝覆盖"; exit 1 }
           if ($version -match '-') {
             Write-Output "预发布版本 ⇒ dist-tag=next"
-            npm publish --access public --provenance --tag next
+            npm publish --access public --provenance --tag next --ignore-scripts
           } else {
-            npm publish --access public --provenance
+            npm publish --access public --provenance --ignore-scripts
           }
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 

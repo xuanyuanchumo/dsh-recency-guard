@@ -8,6 +8,12 @@ import { fileURLToPath } from 'node:url'
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 process.chdir(root)
 
+// `prepare` 会在 `npm pack` / `npm publish` / Git 依赖安装时被 npm 自动执行。
+// 静默模式只压掉 info 级进度与结尾提示（错误仍走 stderr），保证
+// `npm pack --json` 的 stdout 只有 JSON、`npm pack --silent` 只有文件名。
+const quiet = process.argv.includes('--quiet')
+const logLevel = quiet ? 'error' : 'info'
+
 let esbuild
 try {
   esbuild = await import('esbuild')
@@ -52,7 +58,7 @@ const host = await build({
   platform: 'node',
   target: 'node22',
   format: 'esm',
-  logLevel: 'info',
+  logLevel,
   entryPoints: ['src/index.ts'],
   outfile: 'dist/index.js',
   external: hostExternal,
@@ -117,7 +123,7 @@ try {
     platform: 'browser',
     target: 'es2022',
     format: 'cjs',
-    logLevel: 'info',
+    logLevel,
     entryPoints: ['src/client/entry.ts'],
     outdir: staging,
     external: ['react', 'react/jsx-runtime', 'react-dom'],
@@ -135,4 +141,4 @@ try {
   await rm(staging, { recursive: true, force: true })
 }
 
-console.log('build: host + client ready')
+if (!quiet) console.log('build: host + client ready')

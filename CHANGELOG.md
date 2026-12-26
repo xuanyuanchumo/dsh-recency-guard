@@ -19,7 +19,7 @@
 
 - **GitHub 源码安装构建链（`prepare`）**：`github:xuanyuanchumo/dsh-recency-guard#<commit>`
   拉取的是源码提交，仓库 `.gitignore` 排除 `dist/`；此前安装目录没有 `dist/index.js`，宿主
-  加载报 `ModuleNotFoundError`。现在 `package.json` 增加 `"prepare": "node scripts/build.mjs"`，
+  加载报 `ModuleNotFoundError`。现在 `package.json` 增加 `"prepare": "node scripts/build.mjs --quiet"`，
   pnpm（经桌面插件管理器或 CLI）安装 Git 依赖时在临时检出内运行 `prepare`，现场构建
   `dist/index.js`、`dist/host.js`、`dist/client.js`；`scripts/build.mjs` 改为按脚本位置定位包根
   （cwd 无关）、缺失 esbuild 给出可操作提示、失败时清理 `.client-cjs.tmp` 暂存目录。
@@ -37,6 +37,11 @@
 
 ### Changed
 
+- **静默 `prepare` 兼容 `npm pack` / `npm publish`**：npm 10.9.8 实测 `npm pack` 即使带
+  `--ignore-scripts` 仍会执行 `prepare`，构建日志污染 `npm pack --json` / `--silent` 输出，
+  导致首轮 CI（`51895287206`）与 Release（`51895293451`）在打包步骤失败；`scripts/build.mjs`
+  增加 `--quiet`（info 静默、错误仍走 stderr），工作流 `npm pack` / `npm publish` 补
+  `--ignore-scripts` 双保险，`release-check` 与契约测试钉住。
 - **面板快照携带安装形态**：`PanelSnapshot.reload` 复用 Guard 60s 缓存构建新鲜度投影
   `stale` / `revision` / `installMode` / `hmr`，不增加每 5s 轮询的源码递归扫描；旧夹具缺省字段
   保持兼容。
@@ -65,6 +70,10 @@
   `version:"0.22.0"`，宿主 PID 9420 未重启，快照 `plugin=0.22.0`、`capability=25`、`gaps=[]`。
 - 桌面真机只读核验：宿主 PID 1028 监听 3081 未动，desktop profile Junction 解析版本 `0.22.0`；
   一次性沙箱与探针已清理。
+- 首轮 CI（`51895287206`）/ Release（`51895293451`）暴露 `prepare` 日志污染 `npm pack --json` /
+  `--silent` 输出（TD-64）；静默 `prepare` + 工作流 `--ignore-scripts` 修复后本地按工作流原样
+  命令验证：`npm pack --json --dry-run --ignore-scripts` 解析 13 文件 / 375,540 B，
+  `npm pack --silent --ignore-scripts` 输出单行文件名；全量 108/108 与 `release-check` 通过。
 
 ## [0.21.0] - 2026-12-26（已发布；npm `latest`，shasum `d010866a5323f74ba1176a84c9d75f5ca03532d2`）
 

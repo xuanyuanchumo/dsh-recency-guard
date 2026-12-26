@@ -1598,7 +1598,10 @@ DSH 桌面端「从 Git 仓库安装」与 CLI `dsh plugin add github:...#<sha>`
 修法不是把 `dist/` 入库（会让产物与 `src/` 漂移、污染 diff），而是遵循 DSH 官方发布文档：
 在 `package.json` 声明自包含的 `prepare`，由 pnpm 在 Git 依赖安装期构建产物：
 
-- `"prepare": "node scripts/build.mjs"`，与 `build` 共用同一入口，不递归调用 npm/pnpm；
+- `"prepare": "node scripts/build.mjs --quiet"`，与 `build` 共用同一入口，不递归调用 npm/pnpm；
+  静默模式压掉 info 进度与结尾提示（错误仍走 stderr），避免 npm 10 在 `npm pack` 即使带
+  `--ignore-scripts` 仍执行 `prepare` 时污染 `npm pack --json` / `--silent` 输出（实测首轮 CI /
+  Release 打包步骤因此失败）；工作流 pack/publish 同时补 `--ignore-scripts` 双保险；
 - `scripts/build.mjs` 用 `import.meta.url` 定位包根并 `process.chdir`，避免 pnpm 临时检出/任意
   cwd 下写错 `dist`；动态加载 `esbuild`，缺失时打印可操作错误（GitHub 安装需要 devDependencies）；
 - 客户端 CJS 暂存放在 `try/finally` 中清理，失败不遗留 `.client-cjs.tmp`；

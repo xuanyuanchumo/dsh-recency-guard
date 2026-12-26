@@ -82,7 +82,7 @@ dsh plugin --profile <profile名> add dsh-recency-guard@latest
 ### GitHub 源码安装（DSH 桌面端）
 
 GitHub spec 拉取的是**源码提交**而不是 npm 预构建包；本仓库不把 `dist/` 入库，由
-`package.json` 的 `prepare` 在安装期运行 `node scripts/build.mjs` 现场构建
+`package.json` 的 `prepare` 在安装期运行 `node scripts/build.mjs --quiet` 现场构建
 `dist/index.js` / `dist/client.js`（只依赖 esbuild 与 Node 内置模块，cwd 无关）。
 适合桌面端直接安装/跟踪开发提交，不依赖 npm 发版。
 

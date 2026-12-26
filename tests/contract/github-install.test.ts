@@ -54,10 +54,15 @@ const gitignore = readFileSync(join(projectRoot, '.gitignore'), 'utf8')
 console.log('== GitHub 源码安装：prepare 链 ==')
 {
   check('scripts.prepare 存在', typeof pkg.scripts?.prepare === 'string', pkg.scripts?.prepare)
-  check('prepare 与 build 共用同一构建入口', pkg.scripts?.prepare === 'node scripts/build.mjs' && pkg.scripts?.build === 'node scripts/build.mjs', {
-    prepare: pkg.scripts?.prepare,
-    build: pkg.scripts?.build,
-  })
+  check(
+    'prepare 与 build 共用同一构建入口（prepare 静默，避免 npm pack --json/--silent 输出被污染）',
+    pkg.scripts?.prepare === 'node scripts/build.mjs --quiet' && pkg.scripts?.build === 'node scripts/build.mjs',
+    { prepare: pkg.scripts?.prepare, build: pkg.scripts?.build },
+  )
+  check(
+    '构建脚本支持 --quiet：info 日志静音、错误仍走 stderr',
+    buildSource.includes("process.argv.includes('--quiet')") && buildSource.includes("quiet ? 'error' : 'info'") && buildSource.includes('if (!quiet) console.log('),
+  )
   check('scripts/build.mjs 存在', existsSync(buildPath))
   check('构建脚本覆盖宿主与客户端两个入口', buildSource.includes("'src/index.ts'") && buildSource.includes("'src/client/entry.ts'"), {
     host: buildSource.includes("'src/index.ts'"),
@@ -104,6 +109,36 @@ console.log('\n== 宿主版本不设上界（继续开放） ==')
     manifest: manifest.version,
     package: pkg.version,
   })
+}
+
+console.log('\n== CI 打包/发布与 prepare 兼容 ==')
+{
+  const workflows = ['ci.yml', 'release.yml'].map((name) => ({
+    name,
+    text: readFileSync(join(projectRoot, '.github', 'workflows', name), 'utf8'),
+  }))
+  // 只匹配真正执行的命令行（行首 / 赋值 / 括号后直接接 npm pack|publish），
+  // 避免把注释或 Write-Error 文案里的「npm pack」算进去。
+  const commandLines = (pattern: RegExp) =>
+    workflows.flatMap(({ name, text }) =>
+      text
+        .split(/\r?\n/)
+        .map((line) => line.trim())
+        .filter((line) => pattern.test(line))
+        .map((line) => ({ name, line })),
+    )
+  const packLines = commandLines(/(?:^|[=(])\s*npm pack\b/)
+  const publishLines = commandLines(/(?:^|[=(])\s*npm publish\b/)
+  check(
+    '工作流所有 npm pack 都带 --ignore-scripts（prepare 不污染 --json/--silent 输出）',
+    packLines.length >= 3 && packLines.every(({ line }) => line.includes('--ignore-scripts')),
+    packLines,
+  )
+  check(
+    '工作流所有 npm publish 都带 --ignore-scripts（构建已在前置步骤完成，避免重复构建）',
+    publishLines.length >= 2 && publishLines.every(({ line }) => line.includes('--ignore-scripts')),
+    publishLines,
+  )
 }
 
 console.log(`\n${failures === 0 ? 'ALL PASS' : `${failures} FAILURES`}`)

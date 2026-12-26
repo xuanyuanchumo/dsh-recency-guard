@@ -118,8 +118,8 @@ console.log('\n== 发布物形态 ==')
 console.log('\n== GitHub 源码安装（prepare） ==')
 {
   check(
-    'package.json.scripts.prepare 指向自包含构建脚本',
-    pkg.scripts?.prepare === 'node scripts/build.mjs',
+    'package.json.scripts.prepare 指向静默构建脚本（npm pack/publish 输出不被构建日志污染）',
+    pkg.scripts?.prepare === 'node scripts/build.mjs --quiet',
     pkg.scripts?.prepare,
   )
   check('scripts/build.mjs 存在', existsSync(join(repoRoot, 'scripts', 'build.mjs')))

@@ -577,7 +577,7 @@ metrics/capability/markov 为 null —— 那些是当前进程的状态机事�
 - **reload 拒绝文案**：`packaged` 副本在「实例已是最新产物（无需重载）」后追加「升级请重新
   安装目标版本（桌面端 HMR 会热替换），reload 只重读磁盘上已有 dist」；动作三态
   (`scheduled` / `refused` / `unavailable`) 与字段形状不变。
-- **GitHub 安装形态**：包清单 `package.json.scripts.prepare = node scripts/build.mjs`；
+- **GitHub 安装形态**：包清单 `package.json.scripts.prepare = node scripts/build.mjs --quiet`；
   `listBundles` 对钉完整 commit 的 Git 依赖将 `update` 标为 `'git'`，`updateBundle` 由 DSH
   插件管理器执行 remove + install + HMR 重组，不由本插件的 reload 动作代劳。
 

@@ -112,7 +112,7 @@ dsh plugin --profile desktop add file:/D/Projects/TraeProjects/dsh-recency-guard
 ### 路径 C：GitHub 源码安装与热更新（桌面端）
 
 不经过 npm 发版，直接从 GitHub 源码提交安装；`dist/` 不入库，由 `package.json` 的
-`prepare -> node scripts/build.mjs` 在安装期现场构建（自包含、cwd 无关，只依赖 esbuild）：
+`prepare -> node scripts/build.mjs --quiet` 在安装期现场构建（自包含、cwd 无关，只依赖 esbuild）：
 
 1. 取完整 40 位 commit：`git ls-remote https://github.com/xuanyuanchumo/dsh-recency-guard.git refs/heads/main`。
 2. 桌面端 **Plugins → 安装插件 → Git 仓库** 粘贴 `github:xuanyuanchumo/dsh-recency-guard#<40位commit>`；

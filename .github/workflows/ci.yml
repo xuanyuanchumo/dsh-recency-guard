@@ -61,7 +61,7 @@ jobs:
 
       - name: 打包冒烟（文件数与体积）
         run: |
-          $pack = npm pack --json --dry-run | ConvertFrom-Json
+          $pack = npm pack --json --dry-run --ignore-scripts | ConvertFrom-Json
           $entry = $pack[0]
           $count = $entry.files.Count
           Write-Output "tarball files: $count, size: $($entry.size) bytes, unpacked: $($entry.unpackedSize) bytes"
@@ -92,7 +92,7 @@ jobs:
       - name: 打包
         id: pack
         run: |
-          $tgz = (npm pack --silent).Trim()
+          $tgz = (npm pack --silent --ignore-scripts).Trim()
           if (-not (Test-Path $tgz)) { Write-Error "npm pack 未产出 tarball"; exit 1 }
           "tgz=$tgz" >> $env:GITHUB_OUTPUT
           $hash = (Get-FileHash $tgz -Algorithm SHA256).Hash
