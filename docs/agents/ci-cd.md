@@ -101,6 +101,13 @@ package (main) 全绿）、Release run `49731534525`（publish + Release 全绿�
 npm 侧 `latest=0.20.4`（shasum `f0589a53ee7f8b8b0a5e43b4bab38cea1c626f41`、13 文件）。
 从 registry 安装到干净 profile（`sb-rg-c33`）后在宿主 `0.3.0-rc.2` 上快照 `25/14`、`gaps=[]`、`snapshotMs=4`。
 
+0.21.0 实跑（2026-12-26）：CI run `51885958805`（Node 22 / Node 24 与 package (main) 全绿）、
+Release run `51885976817`（lint / build / 106 测试 / tag 校验 / `npm publish --provenance` / GitHub Release 全绿）；
+npm 侧 `latest=0.21.0`（shasum `d010866a5323f74ba1176a84c9d75f5ca03532d2`、13 文件、unpackedSize 1,348,698），
+GitHub Release 资产 `dsh-recency-guard-0.21.0.tgz`（372,375 B）。从 registry 安装到干净 profile
+（`sb-rg-c39`）后在宿主 `0.3.0-rc.5` 上快照 `25/14`、`gaps=[]`、`journalMalformed=0`、`snapshotMs=4`，
+读路由 `POST /api/snapshot` 返回 405。
+
 **只想演练、不发布**：
 
 ```bash

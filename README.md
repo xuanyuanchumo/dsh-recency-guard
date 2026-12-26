@@ -8,8 +8,8 @@
 > DeepSeek Harness 的**插件崩溃恢复守护**：记录第三方 / 实验性插件的安装与更新时序并备份配置；
 > 崩溃后的**下一次启动之前**，把最近更新的嫌疑插件挡在门外；稳定启动后，再把非首要嫌疑放回来。
 >
-> 版本基线（2026-12-26，北京时间）：**0.21.0** 待由 `v0.21.0` tag 的 Release 流水线发布；
-> 发布前 `latest` 仍为上一已发布版本，发布后的 `latest` / shasum 以 [registry](https://registry.npmjs.org/dsh-recency-guard/latest) 为源，不手抄。
+> 版本基线（2026-12-26，北京时间）：**0.21.0** 已由 `v0.21.0` tag 的 Release 流水线发布（npm `latest` + GitHub Release）；
+> `latest` / shasum 以 [registry](https://registry.npmjs.org/dsh-recency-guard/latest) 为源，不手抄。
 > 版本四锚点（`package.json` / 本 README / `docs/agents/` / [`dsh-plugin.json`](dsh-plugin.json)）一致，
 > 派生锚点 `package-lock.json` 已同步。
 > 测试分四层，当前 **106/106 全绿**（Core 53 / Host 11 / Client 31 / Contract 11；以 `npm test` 输出为准），
@@ -60,7 +60,7 @@ dsh plugin --profile <profile名> add dsh-recency-guard
 dsh plugin --profile <profile名> add dsh-recency-guard@latest
 ```
 
-> 版本对应：本 README 描述 **0.21.0**（2026-12-26 版本；由 GitHub Actions 的 `v0.21.0` tag
+> 版本对应：本 README 描述 **0.21.0**（2026-12-26 发布，由 GitHub Actions 的 `v0.21.0` tag
 > 流水线发布并带 provenance）。
 > shasum / 日期这类「发布后才存在的事实」一律以
 > [registry](https://registry.npmjs.org/dsh-recency-guard/latest) 为源，不手抄——
@@ -440,7 +440,7 @@ npm run extract-runtime # Host 层测试前置（runtime/ 缺失时先解出）
 
 | 版本 | 一句话 |
 | --- | --- |
-| **0.21.0**（2026-12-26） | **生命周期、性能与存储健壮性治理**：自动恢复定时器纳入调度器并在 shutdown/dispose 取消（杜绝拆卸后写状态）；隐藏标签页真正停止排程、恢复可见立即续接轮询；`stabilityScore` 衰减改为 10 分钟时效窗口（恢复后不再永久告警）；本地包指纹递归扫描 `dist/lib` 嵌套 chunk；journal 半行崩溃尾部自动补换行避免吞掉下一条事件；`snapshot.json` 损坏事实进入快照与诊断卡；读路由非 GET 返回 405 + `allow: GET`（方法守卫抽为 `route-method.ts`，`routes.ts` 复杂度 92）；`store.ts` 按契约/备份/包指纹拆分为 666 行、复杂度 136→42。 |
+| **0.21.0**（2026-12-26 发布，npm `latest`） | **生命周期、性能与存储健壮性治理**：自动恢复定时器纳入调度器并在 shutdown/dispose 取消（杜绝拆卸后写状态）；隐藏标签页真正停止排程、恢复可见立即续接轮询；`stabilityScore` 衰减改为 10 分钟时效窗口（恢复后不再永久告警）；本地包指纹递归扫描 `dist/lib` 嵌套 chunk；journal 半行崩溃尾部自动补换行避免吞掉下一条事件；`snapshot.json` 损坏事实进入快照与诊断卡；读路由非 GET 返回 405 + `allow: GET`（方法守卫抽为 `route-method.ts`，`routes.ts` 复杂度 92）；`store.ts` 按契约/备份/包指纹拆分为 666 行、复杂度 136→42。 |
 | **0.20.4**（2026-12-16 发布） | **数学模型读数的诚实性与数值正确性**：休哈特控制带补上越界 `upperBreaches`，「过程受控」只在双侧都不越界时成立（变稀不再被写成「均在带内」）；马尔可夫平稳分布的幂法改用精确转移矩阵 `counts/total`（旧实现乘四位小数取整概率，三分链行和 0.9999 → 平稳分布和 0.9941 且伪「未收敛」）；加载耗时 EWMA 低于 LCL 时如实报「低于下控制限（变快，非风险）」；CI/Release 官方 Action 升到 v7（Node 24，0 弃用注解）。新增 10 条回归断言。 |
 | **0.20.3**（2026-12-15 发布，npm `latest`） | **结构收口、开放兼容与 CI/CD**：分区索引改「每分区引用文件 + 读取合成」，`apply()` 只写自己的键，强杀窗口结构性消失（TD-6 关闭）；`rescue` 合成引用并接受「只剩分区目录」的显式键，默认分区按可解析时刻而非字典序选择；风险频率比率夹到 `[0,1]`；`dsh-plugin.json` 补漏掉的 reload 路由，`compat.hosts` 改单一开放式下限 `>=0.2.1-rc.5` 并声明 `open-ended`；请求体超限不再全量缓存、patch 回读三态、归档清单先行；GitHub Actions 双流水线（CI + tag 发布）与真实宿主运行时夹具。 |
 | **0.20.2**（2026-12-13，未发布） | **现场保护与读取边界**：`rescue restore` 对 `applied` 记录校验 `currentHash === afterHash`，拒绝抹掉 apply 后的外部改动；record/分区键/bundle 名形状校验；同版本本地 `link:` 改动用 runtime stamp 记录 `update`；state/decision/snapshot/journal/cooccurrence/reload/归档/备份/指针文件全链路形状校验，指针 `decisionPath` 拒绝 `..`/反斜杠/盘符；坏请求体回 400 不再执行默认动作；哨兵/state/decision/归档重置改 fsync 原子写；启动哨兵提前安装、对账后消费；损坏/坏形状的 `crashed` 哨兵仍按崩溃现场处理、对账后消费；同 pid 旧 marker 按 PID 复用识别，崩溃年龄保留真实启动时刻。**体验**：执行记录四态（成功/失败/已跳过/执行中）且成功步骤保留摘要；reload/archive 改面板内联确认条，消除原生 confirm 冻结 WebView；`rescue status` 按 pid 存活三态解释 boot 标记，不再把运行中进程误报成「没走干净退出」。 |
