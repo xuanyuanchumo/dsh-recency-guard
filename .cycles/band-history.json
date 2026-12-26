@@ -1,47 +1,5 @@
 [
   {
-    "timestamp": "2026-11-10T06:36:20.633Z",
-    "totalScore": 2034,
-    "avgScore": 34.47457627118644,
-    "fileCount": 59,
-    "overBudgetCount": 0
-  },
-  {
-    "timestamp": "2026-11-10T06:41:42.611Z",
-    "totalScore": 2036,
-    "avgScore": 34.50847457627118,
-    "fileCount": 59,
-    "overBudgetCount": 0
-  },
-  {
-    "timestamp": "2026-11-10T06:44:20.302Z",
-    "totalScore": 2036,
-    "avgScore": 34.50847457627118,
-    "fileCount": 59,
-    "overBudgetCount": 0
-  },
-  {
-    "timestamp": "2026-11-10T11:21:03.703Z",
-    "totalScore": 2036,
-    "avgScore": 34.50847457627118,
-    "fileCount": 59,
-    "overBudgetCount": 0
-  },
-  {
-    "timestamp": "2026-11-10T11:33:58.576Z",
-    "totalScore": 2150,
-    "avgScore": 35.24590163934426,
-    "fileCount": 61,
-    "overBudgetCount": 0
-  },
-  {
-    "timestamp": "2026-11-10T11:34:04.580Z",
-    "totalScore": 2150,
-    "avgScore": 35.24590163934426,
-    "fileCount": 61,
-    "overBudgetCount": 0
-  },
-  {
     "timestamp": "2026-11-10T11:45:23.017Z",
     "totalScore": 2174,
     "avgScore": 35.63934426229508,
@@ -347,6 +305,48 @@
     "totalScore": 2997,
     "avgScore": 31.54736842105263,
     "fileCount": 95,
+    "overBudgetCount": 0
+  },
+  {
+    "timestamp": "2026-12-26T01:54:53.993Z",
+    "totalScore": 3200,
+    "avgScore": 31.067961165048544,
+    "fileCount": 103,
+    "overBudgetCount": 1
+  },
+  {
+    "timestamp": "2026-12-26T02:02:00.475Z",
+    "totalScore": 3198,
+    "avgScore": 30.169811320754718,
+    "fileCount": 106,
+    "overBudgetCount": 0
+  },
+  {
+    "timestamp": "2026-12-26T02:22:40.414Z",
+    "totalScore": 3229,
+    "avgScore": 30.177570093457945,
+    "fileCount": 107,
+    "overBudgetCount": 0
+  },
+  {
+    "timestamp": "2026-12-26T02:22:47.442Z",
+    "totalScore": 3229,
+    "avgScore": 30.177570093457945,
+    "fileCount": 107,
+    "overBudgetCount": 0
+  },
+  {
+    "timestamp": "2026-12-26T02:34:36.097Z",
+    "totalScore": 3232,
+    "avgScore": 30.205607476635514,
+    "fileCount": 107,
+    "overBudgetCount": 0
+  },
+  {
+    "timestamp": "2026-12-26T02:37:36.208Z",
+    "totalScore": 3234,
+    "avgScore": 29.944444444444443,
+    "fileCount": 108,
     "overBudgetCount": 0
   }
 ]

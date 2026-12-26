@@ -26,7 +26,12 @@ src/
 │   │                            #     + 产物新鲜度（build-freshness，v0.19）
 │   │                            #     + 热重载闭环（reload-self + reload-history，v0.20：
 │   │                            #       三铁律取经 anic；史账=跨实例握手状态机）
-│   ├── data/                    #   持久化与归档：Store、archive、锁卫生（lock-hygiene）、
+│   ├── data/                    #   持久化与归档（cycle-32 按领域拆分）：
+│   │                            #     store.ts（journal/state/snapshot/decision 门面与损坏留痕）、
+│   │                            #     store-contract.ts（类型/默认空态/形状守卫/常量）、
+│   │                            #     backup-store.ts（最近备份 + 版本时间线）、
+│   │                            #     bundle-identity.ts（包版本 + 本地运行指纹有界递归 + mtime）、
+│   │                            #     archive、锁卫生（lock-hygiene）、
 │   │                            #     journal 文本层（journal-io，v0.20：坏行计数 degraded 白盒）、
 │   │                            #     schema 版本判据（schema-version）
 │   ├── adapters/                #   外部格式适配器（v0.20 归位）：patch/ = YAML↔patch-row 三件套
@@ -40,11 +45,13 @@ src/
 │   │                            #     guard-state（字段/构造/生命周期）→ recency-facts（嫌疑/冲突/崩溃历史事实）
 │   │                            #     → [surface/guard-views（只读投影）] → lifecycle-actions（启动/恢复/维护动作）
 │   │                            #     → index.ts 的空壳 Guard（Loader 四件套留包根）
+│   │                            #   + AutoRestoreScheduler（cycle-32：延后恢复单句柄幂等调度，dispose 关闸）
 │   ├── observe/                 #   观测与数学模型：指标、生存分析、控制带、预防性预警、转移矩阵、共现
 │   ├── risk/                    #   风险与归因：新近性、贝叶斯并行读数、误伤校准
 │   ├── capability/              #   能力模型与图谱（产出方；v0.20：节点带 domain 域段）
 │   └── surface/                 #   对外面：工具注册/分派/渲染、路由、状态投影、面板快照、预防性投影
 │                                #     + guard-views（cycle-21：Guard 继承链的只读投影层，视图域归 surface）
+│                                #     + route-method（cycle-32：读/写路由统一的 HTTP 方法守卫叶子模块）
 ├── client/                      # 只在浏览器运行（禁止 node:*，禁止 import host）
 │   ├── panel/                   #   面板：容器、卡片、洞察、投影、可空视图、错误边界、自适应轮询
 │   │                            #     （cycle-22：PanelCards 拆为 panel-cards-{format,core,risk,decisions,calibration}；
@@ -78,7 +85,7 @@ adapter 收口层有真实消费方。这与 client/host 边界测试是同一�
 | [`../../dsh-plugin.json`](../../dsh-plugin.json) | 社区 manifest 生态（draft v0.15） | `facets.host.entry` / `requires.contracts` / `permissions` / `contributes`（工具、面板席位、路由） |
 
 两者**不是**替换关系：`package.json` 是安装契约，`dsh-plugin.json` 是可审计的能力与权限声明。
-版本必须同源（`0.20.4`），且 `dsh-plugin.json` 里每个字段都要能在代码里 grep 到依据——
+版本必须同源（`0.21.0`），且 `dsh-plugin.json` 里每个字段都要能在代码里 grep 到依据——
 写不出依据的字段宁可删掉，也不编。v0.20.3 起 `dsh-plugin.json` 的 `x-routes` / 工具名 /
 面板 id 由 `tests/contract/capability.test.ts` 与真实注册面逐条比对，清单漂移会直接红。
 

@@ -11,7 +11,7 @@
  * Node 风格 req/res —— 用桩对象直接调用 handler，断言 writeHead/end
  * 的调用序列。这样测试同时钉住「handler 完全拥有响应」的契约。
  */
-import { registerRoutes, ROUTE_PATHS, type RouteContext, type NodeRequest, type NodeResponse } from '../../src/host/surface/routes.ts'
+import { registerRoutes, ROUTE_PATHS, ROUTE_SURFACE, type RouteContext, type NodeRequest, type NodeResponse } from '../../src/host/surface/routes.ts'
 
 let failures = 0
 function check(name: string, cond: boolean, detail?: unknown) {
@@ -146,6 +146,15 @@ async function main() {
     const huge = `{"reason":"${'x'.repeat(70 * 1024)}"}`
     await byPath.get(ROUTE_PATHS.archive)!(stubRequest('POST', ROUTE_PATHS.archive, [huge]), res)
     check('超过 64 KiB 的请求体回 400，不执行归档', res.status === 400, { status: res.status, body: res.body })
+  }
+
+  console.log('\n== 读路由方法守卫（cycle-32）==')
+  for (const route of ROUTE_SURFACE.filter((entry) => entry.method === 'GET')) {
+    const res = stubResponse()
+    await byPath.get(route.path)!(stubRequest('POST', route.path), res)
+    check(`${route.name} 读路由拒绝 POST → 405`, res.status === 405, { status: res.status, body: res.body })
+    check(`${route.name} 405 带 allow: GET`, res.headers.allow === 'GET', res.headers)
+    check(`${route.name} 405 文案指向 GET`, res.body.includes('只接受 GET'), res.body)
   }
 
   console.log('\n== partition 查询（P0）==')

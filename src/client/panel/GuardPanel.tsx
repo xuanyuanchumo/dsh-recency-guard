@@ -24,7 +24,7 @@ import {
 } from './PanelCards.tsx'
 import { DataFlowBody, DiagnosticsBody, GraphStructureBar, MarkovBody } from './InsightCards.tsx'
 import { PanelErrorBoundary } from './PanelErrorBoundary.tsx'
-import { POLL_BASE_MS, nextFailureDelay, nextPollDelay, pageVisible, pollContentFingerprint, type PollOutcome } from './poll-adaptive.ts'
+import { POLL_BASE_MS, nextFailureDelay, nextPollDelay, pageVisible, pollContentFingerprint, shouldSchedulePoll, type PollOutcome } from './poll-adaptive.ts'
 import { createEpochGuard } from './epoch-guard.ts'
 import { degradedRoutes, panelForm, partitionView, shortenPath, type DegradedRoute, type PanelForm } from './panel-model.ts'
 import { VIEWPORT_HEIGHT_NARROW, VIEWPORT_HEIGHT_WIDE } from '../graph/graph-model.ts'
@@ -284,7 +284,9 @@ export function GuardPanel(props: GuardPanelProps): ReactElement {
             })
       setPollDelay(delay)
       setStableRounds(outcome.sameRounds)
-      if (!polling) return
+      // 隐藏标签页不排下一轮：已在途请求落地后就此停住，由 visibilitychange
+      // 恢复可见时立刻补拉并重新接上轮询链（cycle-32 修复隐藏期间仍每 5–15s 打宿主）。
+      if (!shouldSchedulePoll(polling, pageVisible())) return
       timer = setTimeout(() => {
         void run()
       }, delay)
@@ -299,23 +301,25 @@ export function GuardPanel(props: GuardPanelProps): ReactElement {
     void run()
 
     /**
-     * 页面可见性（v0.19）：隐藏时**推迟**拉取，恢复可见时**立即补一次**。
+     * 页面可见性（v0.19 / cycle-32 修复）：隐藏时暂停排程并清掉待触发定时器，
+     * 恢复可见时立即补拉一次并重新接上轮询链。
      *
-     * 为什么不在隐藏时彻底停掉：用户切回标签页的那一刻最想看到新数据，
-     * 而停掉意味着要等一个完整周期（最坏 15s）。推迟 + 立即补拉 = 用户
-     * 回来即见最新，且隐藏期间不打宿主。
+     * 为什么不在隐藏时彻底停掉轮询：用户切回标签页的那一刻最想看到新数据，
+     * 停掉意味着要等一个完整周期（最坏 15s）。隐藏期间不排定时器（不产生请求），
+     * 可见性恢复事件立即 run()，其 afterLoad 在可见状态下重新排下一轮。
      *
      * 为什么监听挂在 effect 里而不是组件顶层：卸载时必须移除监听，
      * 否则热重载会累积监听器（每次挂载多一个 ⇒ 一次可见性变化触发 N 次拉取）。
      */
     const onVisibilityChange = (): void => {
       if (cancelled) return
-      if (!pageVisible()) return
-      // 立刻补一次：先把当前定时器清掉，避免补拉后又叠一个。
+      // 无论隐藏还是显示都先清掉当前定时器：隐藏时防止它照样触发；
+      // 显示时避免补拉后又叠一个旧周期定时器。
       if (timer !== null) {
         clearTimeout(timer)
         timer = null
       }
+      if (!pageVisible()) return
       void run()
     }
     const doc = (globalThis as { document?: Document }).document

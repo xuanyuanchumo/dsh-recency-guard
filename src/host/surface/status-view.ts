@@ -211,7 +211,7 @@ export function buildStatusOutput(input: StatusInput): Record<string, unknown> {
     // RQ3 预防性读数（T15-01）：缺省 ⇒ 空读数（不可判定，不是「无预警」）。
     preventive: input.preventive ?? emptyPreventive(),
     // T15-03：未知 schemaVersion 的降级必须与状态同屏，否则会被读成「干净启动」。
-    corrupt: input.corruption ?? { state: false, decision: false },
+    corrupt: input.corruption ?? { state: false, decision: false, snapshot: false, files: [] },
     // 重载面：stale/last 让命令窗口能回答「我跑的是哪份产物、上次重载做了什么」。
     reload: input.reload ?? null,
     lifecycle: {

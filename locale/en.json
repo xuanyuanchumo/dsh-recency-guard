@@ -172,7 +172,9 @@
     "buildRevision": "Build revision",
     "journalMalformed": "Journal integrity",
     "journalClean": "Complete (no torn lines in this read)",
-    "journalTorn": "{n} lines unreadable (kept on disk; heal on rotation)"
+    "journalTorn": "{n} lines unreadable (kept on disk; heal on rotation)",
+    "integrity": "Persisted-file integrity",
+    "integrityDamaged": "Corruption detected: {files} (a .corrupt copy was kept)"
   },
   "trend": {
     "worsening": "worsening",

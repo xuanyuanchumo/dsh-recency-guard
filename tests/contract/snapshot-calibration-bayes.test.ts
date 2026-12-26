@@ -269,5 +269,26 @@ console.log('\n== 快照确定性（同一输入逐字节相同）==')
   check('bayes 段确定', JSON.stringify(buildPanelSnapshot(input, NOW).bayes) === JSON.stringify(buildPanelSnapshot(input, NOW).bayes))
 }
 
+console.log('\n== 损坏事实进入快照（cycle-32 闭环） ==')
+{
+  const snapshot = buildPanelSnapshot(
+    makeInput({ corruption: { state: false, decision: false, snapshot: true, files: ['snapshot.json'] } }),
+    NOW,
+  )
+  check('snapshot 损坏不被投影层丢掉', snapshot.corrupt.snapshot === true, snapshot.corrupt)
+  check('损坏文件清单随快照上屏', JSON.stringify(snapshot.corrupt.files) === '["snapshot.json"]', snapshot.corrupt.files)
+  const legacy = buildPanelSnapshot(
+    makeInput({ corruption: { state: true, decision: false } as never }),
+    NOW,
+  )
+  check('旧输入缺 snapshot 字段时诚实补 false', legacy.corrupt.snapshot === false && legacy.corrupt.state === true, legacy.corrupt)
+  check('旧输入缺 files 时补空数组', Array.isArray(legacy.corrupt.files) && legacy.corrupt.files.length === 0, legacy.corrupt.files)
+  const huge = buildPanelSnapshot(
+    makeInput({ corruption: { state: false, decision: false, snapshot: false, files: Array.from({ length: 20 }, (_, i) => `f${i}`) } }),
+    NOW,
+  )
+  check('files 最多投影 8 条（快照面有界）', huge.corrupt.files?.length === 8, huge.corrupt.files?.length)
+}
+
 console.log(`\n${failures === 0 ? 'ALL PASS' : `${failures} FAILURE(S)`}\n`)
 process.exit(failures === 0 ? 0 : 1)

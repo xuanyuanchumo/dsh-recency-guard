@@ -74,7 +74,8 @@ v0.16 新增的 `conflict-declarations.ts` / `conflict-findings.ts` / `conflict-
 ### 2.2 路由：前缀 `/recency-guard/api`（10 条，读 5 + 写 5）
 
 注册真值：[`ROUTE_SURFACE` / `ROUTE_PATHS`](../../src/host/surface/routes.ts)。
-路径是**字面量**，契约测试逐字核对；动作路由只接受 POST，过期凭证返回 409 且不执行。
+路径是**字面量**，契约测试逐字核对；读路由只接受 GET、动作路由只接受 POST（非允许方法
+405 + `allow` 头，实现见 `surface/route-method.ts`），动作路由过期凭证返回 409 且不执行。
 
 | 方法 | 路径 | 对外名 | 承载能力 |
 | --- | --- | --- | --- |
@@ -168,7 +169,7 @@ v0.16 新增的 `conflict-declarations.ts` / `conflict-findings.ts` / `conflict-
 ## 6. 复核命令
 
 ```bash
-npm test                                              # 102 项（Core 50 / Host 11 / Client 30 / Contract 11；以输出为准）
+npm test                                              # 106 项（Core 53 / Host 11 / Client 31 / Contract 11；以输出为准）
 npx tsx tests/contract/capability.test.ts             # 只跑能力双向比对
 npx tsx tests/contract/install-resilience.test.ts     # optional peer 不得静态 import
 npx tsx tests/contract/panel-snapshot-nullability.test.ts  # 面板可空契约

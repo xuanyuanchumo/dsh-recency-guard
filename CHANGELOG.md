@@ -8,6 +8,53 @@
 `docs/agents/design.md` 的各版本章节里；自 0.20.0 起统一收拢到本文件，
 避免「三处版本叙述各说各话」。
 
+## [0.21.0] - 2026-12-26（待发布；由 `v0.21.0` tag 的 Release 流水线发布）
+
+本轮主题：**生命周期、隐藏页性能与存储健壮性治理**（审计 cycle-32）。不新增用户能力面，
+修掉 7 处真实运行缺陷 / 契约断链、1 处治理配置漂移与 1 处复杂度超预算，并补齐对应回归。
+
+### Fixed
+
+- **自动恢复定时器跨拆卸泄漏（生命周期 P0）**：`scheduleAutoRestore()` 原先裸调
+  `setTimeout(...).unref()` 且丢弃句柄；面板重载 / 插件卸载落在 1.5s 窗口内时，旧实例
+  仍会触发 `restore()`，对已 dispose 的上下文写状态与决策。现在由
+  `AutoRestoreScheduler` 单句柄幂等调度，`shutdown()` 先置 `disposed` 再同步 `dispose()` 取消
+  定时器，之后不再排程。新增 `tests/unit/auto-restore-scheduler.test.ts`。
+- **标签页隐藏期间轮询仍在请求宿主**：`poll-adaptive.ts` 文档承诺「隐藏时暂停」，但
+  `GuardPanel` 的 `afterLoad` 只判断 `polling`，后台仍每 5–15s 拉快照与图谱。现在
+  `shouldSchedulePoll(polling, pageVisible())` 闸门阻断隐藏轮询；`visibilitychange`
+  先清定时器，恢复可见时立即补拉并重新续接轮询链。
+- **稳定性评分永不随时间愈合**：`stabilityScore` 只取历史末尾 6 条迁移做衰减，迁移永不过期
+  ⇒ 恢复后累计 6 次迁移，评分永久停在 `0.225`（长期 alarm）。现在衰减只统计最近 10 分钟
+  窗口内的迁移（坏时间戳忽略、不产生 NaN），窗口过后回到阶段权重（`recovered = 0.9`）。
+  新增 `tests/unit/stability-recency.test.ts`，数学模型文档同步。
+- **本地包嵌套 chunk 改动漏检**：运行指纹原先只读 `dist` / `lib` 顶层 JS，拆包产物位于
+  `dist/chunks/**` 时同版本改代码不写 `update` 事件。现在有界递归（深度 4、最多 256 个文件、
+  跳过符号链接、按名称排序）收集 `.js/.mjs/.cjs`。
+- **journal 半行尾部吞掉下一条事件**：崩溃留下无换行半行后，下一次追加会粘在坏行尾部一起
+  变成坏行。现在追加前读最后一个字节，非换行先补 `\n`（同步/异步同语义，读取失败不阻断）；
+  正常结尾不插空行。新增 `tests/unit/store-robustness.test.ts`。
+- **`snapshot.json` 损坏对面板不可见**：存储层已报告 `corruption.snapshot`，但快照投影只保留
+  state/decision、诊断卡从不渲染 `corrupt`。现在快照投影 `snapshot/files`（文件清单有界 8 条，
+  无 corruption 输入保持旧两字段兼容），诊断卡新增「持久化文件完整性」行，中英文文案同步。
+- **治理配置漂移**：`.cycles/config.yml` 的 `e2e_cmd` 从不存在的 `npm run test:tool` 改为
+  `npm run test:e2e`（`tests/host/tool.test.ts`）。
+- **读路由方法守卫缺失**：5 条 GET 读路由（snapshot/graph/isolation/lifecycle/archives）
+  的 handler 不检查 `req.method`，`POST /recency-guard/api/snapshot` 实测返回 200；
+  虽无写入副作用，但运行行为偏离 `ROUTE_SURFACE` 的 `method: 'GET'` 声明，也把跨站
+  方法误用当成合法读取。现在读面统一 `rejectWrongMethod(req, res, 'GET')`：非 GET
+  返回 405 + `allow: GET`，与动作路由对称；`tests/host/routes.test.ts` 遍历全部 5 条读
+  路由断言 405/allow/文案。
+
+### Changed
+
+- **`store.ts` 按领域边界拆分（复杂度 136 → 42）**：1317 行超预算文件拆为
+  `store-contract.ts`（持久化契约/默认值/形状守卫，复杂度 8）、`backup-store.ts`
+  （最近与版本时间线备份，复杂度 29）、`bundle-identity.ts`（包版本/运行指纹/mtime，复杂度 67）、
+  `store.ts`（journal/state/snapshot/decision 与损坏留痕，666 行，复杂度 42）。
+  `store.ts` 公开导出面保持不变，历史 import 零改动。
+- **测试规模**：102 → **106/106**（Core 53 / Host 11 / Client 31 / Contract 11）。
+
 ## [0.20.4] - 2026-12-16（已发布；npm `latest`，shasum `f0589a53ee7f8b8b0a5e43b4bab38cea1c626f41`）
 
 本轮主题：**数学模型读数的诚实性与数值正确性**（审计 cycle-31）。不新增能力，

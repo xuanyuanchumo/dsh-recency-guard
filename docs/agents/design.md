@@ -1,4 +1,4 @@
-# 架构与设计（dsh-recency-guard v0.20.4）
+# 架构与设计（dsh-recency-guard v0.21.0）
 
 > 版本说明：§0 记 v0.13 的三条设计纪律；§1–§15 是 0.7–0.12.1 的决策链与实测记录，
 > **原文保留**（标题里的历史版本号是事件编号，不是当前版本）。v0.14 / v0.15 的变更以
@@ -344,13 +344,14 @@ js-yaml 报 `bad indentation of a mapping entry (185:9)`。注意失败的不是
 
 ## 11. v0.11 数据面安全与图谱一致性（cycle-6）
 
-### 11.1 动作路由方法守卫（routes.ts）
+### 11.1 路由方法守卫（routes.ts + route-method.ts）
 
 - 漏洞形态：archive/reenable/recover 的 handler 不检查 `req.method`，
   GET 请求 readBody 读不到体 → reason 走默认值照常执行 —— 浏览器预取、
   爬虫、误点链接都可能触发破坏性动作。
-- 修复：`rejectWrongMethod` 统一守卫，非 POST → 405 + `allow: POST`
-  （RFC 7231 语义）。测试钉死：tests/host/routes.test.ts。
+- 修复：`rejectWrongMethod` 统一守卫（默认 POST；cycle-32 拆到 `surface/route-method.ts`
+  并补齐读面 GET），非允许方法 → 405 + `allow` 头（RFC 7231 语义）。
+  测试钉死：tests/host/routes.test.ts。
 
 ### 11.2 跨分区只读快照（partition-snapshot.ts）
 
@@ -1525,3 +1526,62 @@ runtime.Config["~standard"].validate(config)
 `defineToolAvailable` 为 false 而工具实际可用。v0.20.3 一并改为模块级
 `await import('@deepseek-ai/dsh-tools')` + 单次缓存，让诊断与真实注册读同一个事实；
 `dsh-tools` 确实缺失时才注册 `degraded: true` 的原样定义。
+
+## 26. v0.21.0：生命周期闸门、时效衰减与存储域拆分（cycle-32）
+
+### 26.1 自动恢复必须有可取消句柄
+
+延后恢复的 1.5s 是「等启动证明健康」的窗口，也是热更新/卸载最容易跨过的窗口。
+旧实现丢掉 `setTimeout` 句柄，拆卸后回调仍会运行。`AutoRestoreScheduler` 把三件事封成
+可单测契约：**单句柄幂等**（不叠加）、**回调先清句柄再检查 disposed**、**dispose 永久关闸**；
+`LifecycleActions.shutdown()` 先置 `disposed` 再 `dispose()`，构造和排程都读同一个闸门。
+没有直接 abort 已在执行的 `restore()`——那是半途的 HMR 事务，强行打断比等待更危险。
+
+### 26.2 隐藏页轮询链的「断开—续接」
+
+轮询不是 `setInterval`，而是「一轮完成后排下一轮」的状态机。隐藏时正确做法不是把定时器
+继续挂着（回调仍会打宿主），而是**不再排下一轮**：在途请求落地后看到隐藏即断开链路；
+`visibilitychange` 变可见时立刻 `run()`，这一轮的 `afterLoad` 看到可见便重新接上。
+这样「隐藏零请求」与「回来即见新数据」由同一条链保证，无需额外 `inFlight` 状态或定时器堆积。
+
+### 26.3 稳定性评分：次数衰减 + 时间窗口
+
+`score = stageWeight × exp(-λ·N)` 的 N 必须是**近期**迁移次数，否则系统只有「越动越差」的
+半衰期，没有「静下来就恢复」的机制。v0.21 给衰减加 10 分钟时效窗口：
+窗口内按次数指数衰减，窗口外 N=0，评分回到阶段权重（recovered=0.9）。
+时间戳非法的历史条目不参与计算（防御旧数据/手改），未来时间戳保守计入衰减。
+回归见 `tests/unit/stability-recency.test.ts`。
+
+### 26.4 存储域拆分与边界
+
+`store.ts` 原来同时承担契约、备份 IO、包身份/指纹、主存储，1317 行 / 复杂度 136。
+现在按「叶子 → 领域 → 门面」拆为：
+
+| 文件 | 职责 | 不允许依赖 |
+| --- | --- | --- |
+| `store-contract.ts` | 持久化类型、默认空态、形状守卫、schema 常量 | 任何存储实现与 IO |
+| `backup-store.ts` | 最近备份、版本时间线、排序/保留、路径安全 | 主 Store、journal |
+| `bundle-identity.ts` | 声明依赖解析、本地包运行指纹（有界递归 dist/lib）、mtime | 主 Store、备份 |
+| `store.ts` | journal/snapshot/state/decision、锁卫生、损坏留痕；再导出公开面 | 不反向暴露实现给契约层 |
+
+拆分后复杂度 42；历史 import 继续从 `store.ts` 取，契约测试与域边界测试全绿。
+
+### 26.5 追加自愈与损坏事实闭链
+
+- **journal 半行**：崩溃写一半留下的无换行尾行是全量 append 的毒药——下一条记录会粘上去
+  一起坏。追加前只看最后一个字节（O(1)），非 `\n` 先补换行；不重写、不删坏行，保留证据。
+- **snapshot 损坏**：`corruptionReport()` 是存储层真相，投影层此前只拷贝 state/decision。
+  现在快照携带 `snapshot` 布尔与有界 `files`（≤8）；无 corruption 输入时仍输出旧两字段，
+  不破坏旧夹具。诊断卡仅在有损坏时显示 `integrity` 行，避免假绿也避免噪声。
+
+### 26.6 读面方法守卫与叶子模块边界
+
+沙箱实测 `POST /recency-guard/api/snapshot` 返回 200：读路由 `read()` 不检查 `req.method`，
+运行行为与 `ROUTE_SURFACE` 的 `method:'GET'` 声明不一致。虽无写入副作用，但方法纪律应
+与动作面（v0.11 起非 POST → 405）对称：现在读面统一 `rejectWrongMethod(req, res, 'GET')`，
+非 GET 返回 405 + `allow: GET`，不进入业务 loader（不读请求体/不计算投影）。
+
+守卫抽为独立叶子模块 `surface/route-method.ts`：只声明结构化的 `{method?}` / `{writeHead,end}`
+最小形状，不依赖 `routes.ts`，因此不会形成环；同时在 routes.ts 加入分支后复杂度一度到 101
+（预算 100），拆出守卫后回到 **92**。测试 `tests/host/routes.test.ts` 遍历 `ROUTE_SURFACE`
+全部 5 条 GET 路由断言 405 / `allow: GET` / 文案，动作路由既有 405 断言保持不变。

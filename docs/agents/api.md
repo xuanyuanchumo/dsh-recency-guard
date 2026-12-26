@@ -1,4 +1,4 @@
-# 对外面 API（dsh-recency-guard v0.20.4）
+# 对外面 API（dsh-recency-guard v0.21.0）
 
 > 本文件里的路由 / 工具签名 / 配置项从 `src/host/surface/routes.ts`、
 > `src/host/surface/tool-registration.ts`、`src/host/capability/capability.ts`
@@ -328,7 +328,9 @@ v0.4 起 `execute` 返回**规范 JSON 对象**（不再是字符串）：
 
 ## 2. HTTP 路由（面板数据面）
 
-前缀 `/recency-guard/api`，路径在 `src/host/surface/routes.ts` 为**字面量**（契约测试核对）。
+前缀 `/recency-guard/api`，路径在 `src/host/surface/routes.ts` 为**字面量**（契约测试核对）；
+方法守卫在 `src/host/surface/route-method.ts`：读面只接受 GET、动作面只接受 POST，
+非允许方法返回 405 + `allow` 头且不进入业务 handler（cycle-32 补齐读面）。
 
 | 路由 | 方法 | 语义 |
 |---|---|---|
@@ -550,6 +552,17 @@ metrics/capability/markov 为 null —— 那些是当前进程的状态机事�
   四位小数，各分量之和可有 ±0.0003 尾差。`converged` 只在 200 轮内未达 `1e-9` 时为 false。
 - `preventive` 的 `loadTime.label` 在 EWMA 低于 LCL 时改为「低于下控制限（变快，非风险）」
   （`alert` 仍为 false）；字段形状不变。
+
+**v0.21.0 补充（cycle-32，纯追加 / 兼容）**：
+
+- **PanelSnapshot.corrupt**：当宿主传入 `corruptionReport()` 时，`corrupt` 除 `state` / `decision`
+  外新增可选 `snapshot: boolean` 与有界 `files: string[]`（最多 8 条）；未传 corruption 的
+  内部/旧夹具路径仍输出旧两字段 `{state,decision}`，旧消费方零改动。面板诊断卡在
+  `state/decision/snapshot` 任一为 true 时新增 `integrity` 行；全部健康时**不显示该行**。
+- **status 工具 `corrupt` 缺省**：由 `{state:false,decision:false}` 扩为
+  `{state:false,decision:false,snapshot:false,files:[]}`，与快照同口径。
+- **稳定性评分读数**：`stabilityScore` 公式不变，但衰减只统计最近 10 分钟内的迁移
+  （窗口外回到阶段权重）；同一时刻两种实现可能给出不同分数，属模型修正而非契约形状变化。
 
 ### 3.0a v0.12 L4 审计线（journal 的机器可读部分）
 

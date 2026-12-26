@@ -17,6 +17,7 @@ import { writePointer } from '../guard/decision.ts'
 import { abnormalRecoveryVerdict } from '../guard/abnormal-boot.ts'
 import { restoreDisabledExceptPrime, reenableOne, rollbackToPreCrash, type RecoveryDeps } from '../guard/recovery-actions.ts'
 import { watchPluginChanges } from '../guard/event-watch.ts'
+import { AutoRestoreScheduler } from '../guard/auto-restore-scheduler.ts'
 import { environmentChanged, reconcilePrepared } from '../guard/recovery-policy.ts'
 // 崩溃决策的组装与判定快照提取到 crash-decision.ts（组合根只做取数与落盘）。
 import { composeCrashDecision, verdictPatch } from '../guard/crash-decision.ts'
@@ -30,6 +31,11 @@ import { recordStartup } from '../guard/startup-record.ts'
 import { archiveAndReset, listArchives, readArchiveManifest } from '../data/archive.ts'
 
 export class LifecycleActions extends GuardViews {
+  /** 自动恢复调度器：首次需要时创建，shutdown 时同步 dispose（cycle-32）。 */
+  protected autoRestoreScheduler: AutoRestoreScheduler | null = null
+  /** 拆卸闸门：置位后禁止再安排新的延后恢复。 */
+  protected disposed = false
+
   protected reconcilePreparedOnBoot(): void {
     try {
       const decision = this.store.readDecisionSync()
@@ -253,17 +259,19 @@ export class LifecycleActions extends GuardViews {
   }
 
   protected scheduleAutoRestore(): void {
-    if (!this.config.autoRestore) return
-    const timer = setTimeout(() => {
-      void this.restore().catch((err) => {
-        try {
+    if (!this.config.autoRestore || this.disposed) return
+    if (this.autoRestoreScheduler === null) {
+      this.autoRestoreScheduler = new AutoRestoreScheduler({
+        delayMs: 1500,
+        run: async () => {
+          await this.restore()
+        },
+        onError: (err) => {
           this.ctx.logger.warn(`[recency-guard] 自动恢复配置失败：${describeError(err)}`)
-        } catch {
-          /* 日志通道失败也不能抛出 */
-        }
+        },
       })
-    }, 1500)
-    ;(timer as { unref?: () => void }).unref?.()
+    }
+    this.autoRestoreScheduler.schedule()
   }
 
   protected async applyAbnormalRecovery(abnormalSeqNext: number): Promise<void> {
@@ -518,6 +526,11 @@ export class LifecycleActions extends GuardViews {
   }
 
   async shutdown(): Promise<void> {
+    // 先关闸并取消延后恢复：否则重载/卸载落在 1.5s 窗口内时，旧实例会在
+    // dispose 之后触发 restore()，把已拆掉的守护重新写入状态与决策。
+    this.disposed = true
+    this.autoRestoreScheduler?.dispose()
+    this.autoRestoreScheduler = null
     try {
       await this.store.updateState((s) => ({ ...s, bootMarker: null }))
       this.recordStep('shutdown', true, '退出清理完成')

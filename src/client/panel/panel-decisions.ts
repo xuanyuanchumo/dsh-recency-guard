@@ -248,6 +248,23 @@ export function diagnosticsRows(snapshot: PanelSnapshotView): DiagnosticsRow[] {
       href: null,
     })
   }
+  // 持久化文件完整性（v0.21 / cycle-32）：宿主早已在快照里发送 corrupt，
+  // 面板此前只消费 journalMalformed，snapshot 损坏事实被投影层丢掉 ⇒ 用户看不到。
+  // 旧宿主缺 snapshot 字段时只检查已知两项，不把「未知」显示成完整。
+  const corrupt = snapshot.corrupt
+  const damaged = [
+    corrupt?.state === true ? 'state.json' : null,
+    corrupt?.decision === true ? 'decision.json' : null,
+    corrupt?.snapshot === true ? 'snapshot.json' : null,
+  ].filter((name): name is string => name !== null)
+  if (damaged.length > 0) {
+    rows.push({
+      key: 'integrity',
+      label: t('diagnostics.integrity'),
+      value: t('diagnostics.integrityDamaged', { files: damaged.join(' / ') }),
+      href: null,
+    })
+  }
   return rows
 }
 

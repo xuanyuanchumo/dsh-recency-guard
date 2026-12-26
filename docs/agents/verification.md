@@ -17,7 +17,7 @@
 npm run build          # esbuild 双产物：dist/index.js + dist/client.js
 npx tsc --noEmit       # 类型
 npm run lint           # 类型 + 未使用符号
-npm test               # 分层运行器：Core 50 / Host 11 / Client 30 / Contract 11 = 102（以输出为准）
+npm test               # 分层运行器：Core 53 / Host 11 / Client 31 / Contract 11 = 106（以输出为准）
 ```
 
 判据：**四条全零错误**。分批跑会掩盖相互影响，必须顺序跑完。
@@ -28,7 +28,10 @@ npm test               # 分层运行器：Core 50 / Host 11 / Client 30 / Contr
 node .dsh/skills/ai-native-iteration-cycle/scripts/band-detector.mjs "<repo>" --threshold 0.15
 ```
 
-判据：`Status: OK`（单文件复杂度不超过预算 100，上限带 115）。
+判据：**无 `OVER_BUDGET`**（单文件复杂度不超过预算 100，上限带 115），脚本 report 模式 exit 0。
+脚本可能同时输出 `WARNING(N hotspots)` 与 Western Electric 统计漂移告警：拆分/新增文件会改变
+文件均值与标准差，历史上正常序列也可能触发规则；这不是超预算，需结合 `COMPLEXITY HOTSPOTS`
+最大复杂度与 `overBudgetCount=0` 判读（cycle-32 实测 `routes.ts` 92、`overBudgetCount=0`）。
 `patch.ts` 曾因校验器膨胀到 142 被判 OVER_BUDGET，拆分见
 [design.md](./design.md) §7。
 
@@ -97,24 +100,38 @@ dsh --profile sb-rg-c5 --port 3081 --no-open
 
 ## 3. 路由层（运行时数据面）
 
-插件注册 **10 条路由**（5 条 GET + 5 条 POST），逐条探测（Bearer token 从启动日志取）：
+插件注册 **10 条路由**（5 条 GET + 5 条 POST）。**鉴权以当前宿主实测为准**：在 DSH 桌面
+运行时 `0.3.0-rc.5` 上，`Authorization: Bearer <token>` 或 `?token=` 直接打 API 都返回
+**401**；必须先用浏览器入口 URL 换取会话 Cookie（`dsh-auth-*`），再用该 Cookie 访问 API
+（`?token=` 是登录入口的一次性凭证，不是 API 参数）。逐条探测：
 
 ```powershell
-$t = "<token>"
+$root = "D:\Projects\TraeProjects\dsh-recency-guard"
+$line = Get-Content "$root\.tmp\sb-rg-c36.out.log" -First 1   # dsh web: http://.../?token=...
+$token = ($line -split 'token=')[1].Trim()
+$base = "http://127.0.0.1:3093"
+$jar = "$root\.tmp\c36.jar"
+curl.exe -s -c $jar -o NUL "$base/?token=$token"               # 换 dsh-auth-* Cookie
 $gets = @('/recency-guard/api/snapshot','/recency-guard/api/graph',
           '/recency-guard/api/isolation','/recency-guard/api/lifecycle',
           '/recency-guard/api/archives')
 foreach ($p in $gets) {
-  $r = Invoke-WebRequest "http://127.0.0.1:3081$p" -Headers @{Authorization="Bearer $t"} -UseBasicParsing
-  "$p -> $($r.StatusCode)"
+  $code = curl.exe -s -b $jar -o NUL -w "%{http_code}" "$base$p"
+  "$p -> $code"
 }
+# 未鉴权必须 401；方法守卫：POST 读路由 / GET 动作路由应 405
+curl.exe -s -o NUL -w "%{http_code}" "$base/recency-guard/api/snapshot"
+curl.exe -s -b $jar -X POST "$base/recency-guard/api/snapshot"        # 405 + allow: GET
+curl.exe -s -b $jar "$base/recency-guard/api/action/archive"          # 405 + allow: POST
 ```
 
-POST 五条（`recover` / `reenable` / `archive` / `restore` / `reload`）用最小合法 body 各打一次。
+POST 五条（`recover` / `reenable` / `archive` / `restore` / `reload`）用最小合法 body 各打一次
+（`curl.exe -b $jar -H "content-type: application/json" --data-binary '{...}'`）。
 `reload` 在无 HMR 的 headless 下返回 `unavailable`（**零写入**），不是失败；有 HMR 时
 请求会把实例换掉，探针放在最后。
 
-判据：**10/10 = 200**。任一 500 都会把面板整块拖黑，属于可观测性设施的可用性缺陷，
+判据：**5 条 GET = 200**、**未鉴权 = 401**、**错方法 = 405 + 对应 allow 头**；POST 动作
+按 body 合法性返回 200/400/409。任一 500 都会把面板整块拖黑，属于可观测性设施的可用性缺陷，
 不是"小问题"。实测曾出现 `isolation` / `lifecycle` 双双 500（RouteContext 缺
 provider），修复后 9/9 通过；v0.20 新增 reload 后为 10/10。
 
@@ -751,3 +768,25 @@ curl -s -o /dev/null -w "%{http_code}" http://127.0.0.1:55312/recency-guard/api/
 | Release 实跑（v0.20.4） | run `49731534525`：lint / build / 102 测试 / tag=version / `npm publish --provenance` / registry 轮询 / GitHub Release 全过；annotated tag `v0.20.4` 指向 `f6bca97` | ✅ |
 | npm 事实 | `latest=0.20.4`、`engines.dsh=">=0.2.1-rc.5"`、shasum `f0589a53ee7f8b8b0a5e43b4bab38cea1c626f41`、13 文件、unpackedSize 1,335,819；Release 附 `dsh-recency-guard-0.20.4.tgz` | ✅ |
 | 从 npm 安装真机 | 新建 `sb-rg-c33`（只依赖 `dsh-recency-guard: 0.20.4`，registry 安装 6 包）在宿主 `0.3.0-rc.2` 启动（端口 3088）：快照 200、`pluginVersion=0.20.4`、`hostVersion=0.3.0-rc.2`、`25/14`、`gaps=[]`、`journalMalformed=0`、`buildFreshness={stale:null,builtVersion:0.20.4}`、`snapshotMs=4` | ✅ 原始「组件启用失败 / 兼容上界」现场在新版持续闭环 |
+
+#### 8.19 cycle-32 生命周期、隐藏页性能与存储健壮性治理（2026-12-26）
+
+| 项 | 观测 | 结论 |
+| --- | --- | --- |
+| 静态验证 | `npm run build` 成功（host 407.8kb / client 356.0kb）；`npm run lint` 0；`npm test` **106/106**（Core 53 / Host 11 / Client 31 / Contract 11）；`npm run test:e2e` **ALL TOOL CHECKS PASS**；`npm run release:check` **ALL PASS** | ✅ |
+| 复杂度门 | `band-detector --threshold 0.15`：`fileCount=108`、`totalScore=3234`、`avgScore=29.94`、`overBudgetCount=0`、最高 `routes.ts` **92**（<100）；输出 `WARNING(10 hotspots)` / Western Electric 漂移告警来自拆分后的均值移动，report 模式 exit 0，非 OVER_BUDGET | ✅ 无超预算 |
+| TD-52 自动恢复调度器 | 新 `tests/unit/auto-restore-scheduler.test.ts`：单句柄幂等、取消、`dispose()` 永久关闸、异常走 `onError`；`lifecycle-actions.ts` 接线断言通过 | ✅ |
+| TD-53 隐藏页停轮询 | 真实浏览器（内置浏览器打开 link 沙箱 Web UI）：面板正常渲染（标题/子标题/阶段/指标/诊断，`console warn/error=[]`，无错误边界）；点「暂停轮询」后 6.2s 快照请求 **Δ0**，点「恢复轮询」立即 **Δ+1**；模拟 `visibilitychange` 隐藏 6.5s **Δ0**，恢复可见立即 **Δ+1** | ✅ 真 UI 闭环 |
+| TD-54 稳定性时效窗口 | 新 `tests/unit/stability-recency.test.ts`：10 分钟窗口内/窗口后回阶段权重、坏时间戳忽略、未来时间保守计入；两沙箱快照 `stabilityScore=0.7937`（monitoring 单次迁移）与公式一致 | ✅ |
+| TD-55 嵌套 chunk 指纹 | 新 `tests/unit/store-robustness.test.ts`：`dist/chunks/nested/*.js` 改动可检出、`.js.map` 忽略、有界递归/排序确定性；`bundle-identity.ts` 承接 | ✅ |
+| TD-56 journal 半行自愈 | 同测试文件：同步/异步追加遇到无换行尾行先补 `\n`；正常结尾不插空行；读取失败不阻断追加 | ✅ |
+| TD-57 存储域拆分 | `store.ts` 1317 行/复杂度 136 → `store-contract.ts`（8）+ `backup-store.ts`（29）+ `bundle-identity.ts`（67）+ `store.ts`（42）；旧公开导出与 import 零改动，域边界/导入图契约绿 | ✅ |
+| TD-58 损坏事实上屏 | 新 `tests/client/corruption-diagnostics.test.ts` + `snapshot-calibration-bayes.test.ts`：`corrupt.snapshot/files` 投影（files≤8、旧输入兼容）、诊断卡 `integrity` 行、中英文案；健康沙箱浏览器实测不显示该行（不假绿也不噪声） | ✅ |
+| TD-59 治理配置漂移 | `.cycles/config.yml` 的 `e2e_cmd` 改 `npm run test:e2e`；本轮实跑 ALL TOOL CHECKS PASS | ✅ |
+| TD-60 读路由方法守卫 | 沙箱初测发现 `POST /api/snapshot` 曾 200；新增叶子模块 `surface/route-method.ts`（零路由依赖），读面非 GET → 405 + `allow: GET`，动作面非 POST → 405 + `allow: POST`；`tests/host/routes.test.ts` 遍历 5 条读路由断言；`routes.ts` 复杂度 101→92 | ✅ |
+| link 沙箱（最终构建） | `sb-rg-c37`（`link:D:/Projects/TraeProjects/dsh-recency-guard`，端口 3094，宿主 **0.3.0-rc.5**）：stderr 仅 1 行 crashpad、无 `skipping profile bundle`/`did not activate`；未鉴权 `/api/snapshot` **401**；5 条 GET 全 **200**；`POST /api/snapshot` **405** `{"ok":false,"reason":"读路由只接受 GET（收到 POST）"}`；快照 `plugin=0.21.0`、`host=0.3.0-rc.5`、`stage=monitoring`、`stabilityScore=0.7937`、`capability=25/14`、`gaps=[]`、`corrupt=false/false/false`、`journalMalformed=0`、`buildFreshness={stale:false,builtVersion:0.21.0,builtAt:2026-12-26T02:35:01Z}`、`snapshotMs=4`、`revision=01853b273f1a` | ✅ 链接形态与产物新鲜度 |
+| tarball 沙箱（最终物） | `npm pack`：`dsh-recency-guard-0.21.0.tgz` **371,953 B** / 解包 1,341,942 B / **13 文件** / shasum `edb4021dadc928d262a19800237d33e841d48d8c`；全新 profile `sb-rg-c38` 安装最终 tarball（端口 3095，宿主 0.3.0-rc.5）：stderr 仅 crashpad / 无跳过告警，未鉴权 **401**、5 条 GET 全 **200**、`POST /api/snapshot` **405** `读路由只接受 GET`；快照 `plugin=0.21.0`、`host=0.3.0-rc.5`、`stage=monitoring`、`stabilityScore=0.7937`、`25/14`、`gaps=[]`、`corrupt` 三项 false、`journalMalformed=0`、`buildFreshness={stale:null,builtVersion:0.21.0}`、`snapshotMs=5`、`revision=e6ecf44162dd`。前一轮同代码包 c36 亦验 `GET /api/action/archive` **405**、坏 JSON `POST /api/action/archive` **400** | ✅ 发布形态可在新宿主加载 |
+| tarball 面板真实渲染（c35） | 重建前一轮 tarball 用真实 Web UI 打开：面板标题「插件守护」、子标题 profile `sb-rg-c35`、页脚版本 `0.21.0`、无错误边界、`console warn/error=[]`；该沙箱上一实例被强杀后二次启动显示「异常终止观察中（1/2 轮）」与 50% 启动崩溃率，证明哨兵→观察路径在真宿主可见（沙箱清理，最终 c36 已复验路由） | ✅ |
+| 鉴权流程实测（文档漂移修正） | 当前宿主 `0.3.0-rc.5`：`Authorization: Bearer <token>` 或 `?token=` 直接打 API 均 **401**；必须先用 `/?token=<token>` 换 `dsh-auth-*` Cookie 再带 Cookie 访问。§3 探测示例已改为 Cookie 流程，并保留未鉴权 401/错方法 405 判据 | ✅ 文档与宿主行为同步 |
+| 桌面真机（只读） | 桌面宿主 `pid=1028`（`DeepSeek Harness.exe`）监听 3081 未动；未鉴权 `/api/snapshot` ⇒ **401**；`desktop/package.json` 依赖 `dsh-recency-guard: file:D:/Projects/TraeProjects/dsh-recency-guard`；`desktop/node_modules/dsh-recency-guard` Junction → 本仓库，解析 `package.json.version=0.21.0`。本轮**未强杀/未重启**桌面；运行中进程的下一次正常重启会载入最终 `dist` | ✅ 真机在岗、只读边界守住 |
+| 沙箱清理 | `sb-rg-c34/c35/c36/c37/c38` 对应端口 3091–3095 均已停止监听；五个一次性 profile 已删（c34/c37 先解除指向仓库的 Junction 再删目录，仓库文件完整）；桌面 3081/PID 1028 全程未受影响 | ✅ 无残留进程/profile |

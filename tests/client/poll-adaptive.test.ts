@@ -8,7 +8,9 @@ import {
   fnv1a32,
   graphFingerprint,
   nextPollDelay,
+  pageVisible,
   pollContentFingerprint,
+  shouldSchedulePoll,
   snapshotFingerprint,
   stableStringify,
 } from '../../src/client/panel/poll-adaptive.ts'
@@ -139,6 +141,14 @@ const pollSource = readFileSync(join(here, '..', '..', 'src/client/panel/poll-ad
 check('注释写明计时从「请求完成后」开始（docs 契约来源）', pollSource.includes('resolve 之后'))
 check('注释写明理由：避免并发双拉取/请求堆积', pollSource.includes('并发双拉取') && pollSource.includes('请求堆积'))
 check('组件指纹覆盖 snapshot + graph 两条路由', panelSource.includes('pollContentFingerprint('))
+
+console.log('\n[隐藏标签页：不排下一轮，恢复可见立即续接（cycle-32）]')
+check('shouldSchedulePoll 真值表：仅开启且可见才排程', shouldSchedulePoll(true, true) === true && shouldSchedulePoll(true, false) === false && shouldSchedulePoll(false, true) === false && shouldSchedulePoll(false, false) === false)
+check('无 document 的宿主 pageVisible 视为可见', pageVisible() === true)
+check('afterLoad 用 shouldSchedulePoll 闸门阻断隐藏轮询', panelSource.includes('if (!shouldSchedulePoll(polling, pageVisible())) return'))
+check('visibilitychange 先清定时器，隐藏直接返回', /clearTimeout\(timer\)[\s\S]{0,120}if \(!pageVisible\(\)\) return/.test(panelSource))
+check('可见性恢复时立即补拉（run）', /if \(!pageVisible\(\)\) return\s*\n\s*void run\(\)/.test(panelSource))
+check('poll-adaptive 文档写明隐藏时暂停排程', pollSource.includes('隐藏时暂停排程') && pollSource.includes('恢复可见时立即补拉'))
 
 if (failures > 0) {
   console.log(`\n${failures} 个断言失败`)

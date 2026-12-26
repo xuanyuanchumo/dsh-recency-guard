@@ -90,6 +90,7 @@ export interface RouteContext {
 }
 
 import { checkRevision } from '../core/change-guard.ts'
+import { rejectWrongMethod } from './route-method.ts'
 
 /** 路由前缀。 */
 export const ROUTE_PREFIX = '/recency-guard/api'
@@ -315,23 +316,6 @@ function partitionOf(req: NodeRequest): string | undefined {
 }
 
 /**
- * 动作路由的**方法守卫**（v0.11 P0 安全修复）。
- *
- * 为什么必须有：此前 archive/reenable/recover 三个 handler 不检查
- * `req.method`，`GET /recency-guard/api/action/archive` 也会执行归档重置
- * —— readBody 读不到 GET 请求体就返回 null，reason 走默认值照常归档。
- * 浏览器预取、爬虫、用户误点链接都可能是 GET，一个破坏性动作不能把
- * 「请求方法」当建议。非 POST 一律 405（Method Not Allowed），
- * 并带 `allow: POST` 头 —— 这是 RFC 7231 对该语义的标准表达。
- */
-function rejectWrongMethod(req: NodeRequest, res: NodeResponse): boolean {
-  if ((req.method ?? 'GET').toUpperCase() === 'POST') return false
-  res.writeHead(405, { allow: 'POST', 'content-type': 'application/json; charset=utf-8' })
-  res.end(JSON.stringify({ ok: false, reason: `动作路由只接受 POST（收到 ${req.method ?? 'GET'}）` }))
-  return true
-}
-
-/**
  * 乐观并发核对（v0.12）。
  *
  * 动作路由在**执行前**比对请求携带的 `expectedRevision` 与当前真值：
@@ -387,6 +371,7 @@ function handlerTable(ctx: RouteContext): Record<RouteName, RouteHandler> {
    * 的静态结构（无分区状态），其余路由的消费方从未拼过 partition 参数。
    */
   const read = (load: (partition: string | undefined) => Promise<unknown>): RouteHandler => async (req, res) => {
+    if (rejectWrongMethod(req, res, 'GET')) return
     try {
       sendJson(res, await load(partitionOf(req)))
     } catch (error) {

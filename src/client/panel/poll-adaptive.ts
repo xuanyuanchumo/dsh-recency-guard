@@ -279,9 +279,10 @@ export function nextFailureDelay(consecutiveFailures: number): number {
  * 停止 ⇒ 切回标签页时要等一个完整周期才有数据（最坏 15s），而用户
  * 恰恰是**在切回来的那一刻**最想看到新数据。
  *
- * 因此采取「**暂停拉取，但保留定时器**」：隐藏时只把定时器推迟到
- * `visibilitychange` 触发，恢复可见时**立即**补一次拉取。
- * 定时器不销毁 ⇒ 不存在「恢复后忘了重新排程」的状态机漏洞。
+ * 因此采取「**隐藏时暂停排程，恢复可见时立即补拉**」：隐藏期间清掉待触发定时器
+ * （已在途的请求自然落地，afterLoad 看到隐藏后不再排下一轮）；`visibilitychange`
+ * 回到可见时立刻拉一次，由这一轮完成后的 afterLoad 重新排程。既不打宿主，也不会
+ * 出现「恢复后忘了重新排程」——恢复轮自身就是状态机的续接点。
  */
 export function pageVisible(): boolean {
   const doc = (globalThis as { document?: { visibilityState?: string } }).document
@@ -289,6 +290,16 @@ export function pageVisible(): boolean {
   // 无 visibilityState 的宿主（老浏览器 / SSR / 测试环境）⇒ 视为可见。
   if (typeof doc.visibilityState !== 'string') return true
   return doc.visibilityState !== 'hidden'
+}
+
+/**
+ * 本轮加载完成后是否应排下一轮定时器。
+ *
+ * 两个条件缺一不可：轮询开启（用户未暂停）且页面可见（不在后台白烧宿主）。
+ * 单独抽成纯函数是为了让「隐藏不排程」在无 DOM 的单测里可直接断言。
+ */
+export function shouldSchedulePoll(polling: boolean, visible: boolean = pageVisible()): boolean {
+  return polling === true && visible === true
 }
 
 /*

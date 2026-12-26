@@ -33,8 +33,10 @@ npm run build && npx tsc --noEmit && npm run lint && npm test
 
 ## 3.1 v0.11 新增纪律（cycle-6 实测）
 
-- **动作路由必须过方法守卫**：`rejectWrongMethod(req, res)` 是 handler 第一行 ——
-  破坏性动作不把「请求方法」当建议（GET 预取曾能触发归档）。
+- **路由必须过方法守卫**：`rejectWrongMethod(req, res, 'GET' | 'POST')`（`surface/route-method.ts`）
+  是 read / action handler 第一行 —— 读面只接受 GET、动作面只接受 POST（默认 POST 兼容旧调用），
+  非允许方法 405 + `allow` 头，绝不把「请求方法」当建议（GET 预取曾能触发归档；POST 读路由
+  曾按 200 执行）。
 - **跨分区视图是磁盘投影**：`partition-snapshot.ts` 只读对方分区目录；
   运行时字段（stage/metrics/markov）如实降级为 null/idle，绝不冒充。
 - **图例必须与着色同源**：改 KIND_COLOR/STAGE_COLOR 时图例自动跟随
@@ -138,7 +140,7 @@ formatter 自己再拼一份。v0.7 重构 display 时漏掉摊平，宿主层�
 
 ## 6. 版本同步纪律（四锚点）
 
-**四个锚点必须同值**（当前 `0.20.4`）：
+**四个锚点必须同值**（当前 `0.21.0`）：
 
 | 锚点 | 位置 | 谁读它 |
 | --- | --- | --- |
@@ -172,10 +174,10 @@ formatter 自己再拼一份。v0.7 重构 display 时漏掉摊平，宿主层�
 ```bash
 node -e "const a=require('./package.json'),b=require('./dsh-plugin.json'),c=require('./package-lock.json'); console.log('pkg',a.version,'manifest',b.version,'lock',c.version,c.packages[''].version,a.version===b.version&&a.version===c.version&&a.version===c.packages[''].version?'OK':'MISMATCH')"
 node -e "const p=require('./package.json'),l=require('./package-lock.json').packages[''];const bad=[];if(p.engines?.dsh!==l.engines?.dsh)bad.push('engines.dsh');for(const k of Object.keys(p.peerDependencies??{}))if(p.peerDependencies[k]!==l.peerDependencies?.[k])bad.push(k);console.log(bad.length?'LOCK_COMPAT_MISMATCH '+bad.join(','):'LOCK_COMPAT_OK')"
-grep -n "0\.20\.1" README.md dsh-plugin.json docs/agents/api.md docs/agents/design.md docs/agents/architecture.md
+grep -n "0\.21\.0" README.md dsh-plugin.json docs/agents/api.md docs/agents/design.md docs/agents/architecture.md
 ```
 
-判据：四处全部命中 `0.20.4`；历史版本号（如 `v0.11.1`）只允许出现在"历史 / 复盘"语境里。
+判据：四处全部命中 `0.21.0`；历史版本号（如 `v0.20.4`）只允许出现在"历史 / 复盘"语境里。
 
 能力清单新增 exposed 能力时，`capability-specs.ts`、`api.md`、`capabilities.md`、README 能力表
 四处同步更新（漏一处，用户视角就等于没有这个能力）。
@@ -308,7 +310,7 @@ React 合成事件冒泡、指针捕获异常、手势互斥，在纯函数测�
 - **不可观测死分支先转成可观测，再断言**：如 `roundBudget(P)=P+1` + `PlanOptions.roundBudget`
   注入小预算，让「预算耗尽」成为可断言分支；**不要给死分支补假测试**。
 
-当前基线：`npm test` **102/102**，`npx tsc --noEmit` 0，`npm run lint` 0。
+当前基线：`npm test` **106/106**，`npx tsc --noEmit` 0，`npm run lint` 0。
 
 ## 6.5 v0.17 新增纪律（研究闭环 / schema 版本 / 自适应轮询）
 

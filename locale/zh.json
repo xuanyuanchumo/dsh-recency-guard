@@ -172,7 +172,9 @@
     "buildRevision": "构建指纹",
     "journalMalformed": "事件日志完整性",
     "journalClean": "完整（本次读取无坏行）",
-    "journalTorn": "{n} 行读不出（已保留在盘上，轮转时自然愈合）"
+    "journalTorn": "{n} 行读不出（已保留在盘上，轮转时自然愈合）",
+    "integrity": "持久化文件完整性",
+    "integrityDamaged": "检测到损坏：{files}（现场已保留 .corrupt 副本）"
   },
   "trend": {
     "worsening": "恶化中",

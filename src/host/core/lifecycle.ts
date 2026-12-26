@@ -308,10 +308,24 @@ export class StageMachine {
    * 理由：单纯的 0/1 标志无法表达「刚刚恢复」（应高于 idle、低于 monitoring），
    * 而一个无衰减的阶段分数又无法区分「稳定运行 1 小时」与「刚崩完」。
    * λ = ln(2)/halfLife，halfLife 取 3 次迁移 —— 三次迁移内分数减半。
+   *
+   * v0.21（cycle-32）：`recentTransitions` 只统计**最近 10 分钟窗口内**的迁移。
+   * 旧实现取历史数组末尾 6 条，迁移计数永不随时间过期 ⇒ 恢复后若已累计 6 次迁移，
+   * 评分永久停在 `0.9 × 0.25 = 0.225`（长期落入 alarm 带），无法表达「已稳定运行」。
+   * 窗口内无迁移时衰减项回到 1，评分回到阶段权重。
+   *
+   * @param now 计算时刻（毫秒）；缺省当前时间，测试可注入以验证时间衰减。
    */
-  stabilityScore(): number {
+  stabilityScore(now = Date.now()): number {
     const weight = STAGE_WEIGHT[this.current]
-    const recent = this.history.slice(-STABILITY_WINDOW)
+    const recent = this.history
+      .slice(-STABILITY_WINDOW)
+      .filter((t) => {
+        const at = Date.parse(t.at)
+        // 时钟回拨导致的「未来」迁移按最近处理（保守，不凭空给满分）；
+        // 非法时间戳不参与衰减，避免 NaN 污染整条评分。
+        return Number.isFinite(at) && now - at <= STABILITY_RECENCY_WINDOW_MS
+      })
     const halfLife = 3
     const lambda = Math.log(2) / halfLife
     const decay = Math.exp(-lambda * recent.length)
@@ -319,8 +333,11 @@ export class StageMachine {
   }
 }
 
-/** 参与稳定性衰减计算的最近迁移条数。 */
+/** 参与稳定性衰减计算的最近迁移条数上限。 */
 const STABILITY_WINDOW = 6
+
+/** 迁移衰减的时间窗口：超过 10 分钟未再迁移视为「已稳定」，衰减项回到 1。 */
+export const STABILITY_RECENCY_WINDOW_MS = 10 * 60_000
 
 /** 被拒绝迁移的留痕上限（观测面有界）。 */
 const REJECTED_LIMIT = 50

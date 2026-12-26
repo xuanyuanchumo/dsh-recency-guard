@@ -1,6 +1,6 @@
-# 技术债状态表（v0.20.4）
+# 技术债状态表（v0.21.0）
 
-> 数据来源：`.cycles/tech-debt/` 七条 + v0.19 自查新增四条（TD-8 ~ TD-11）+ v0.20.1 自查新增六条（TD-12 ~ TD-17）+ v0.20.2 审计新增六条（TD-18 ~ TD-23）+ v0.20.3 审计新增八条（TD-24 ~ TD-31）+ cycle-27 审计新增四条（TD-32 ~ TD-35）+ cycle-28 审计新增五条（TD-36 ~ TD-40）+ cycle-29/30 审计新增七条（TD-41 ~ TD-47）+ cycle-31 审计新增四条（TD-48 ~ TD-51）。**本表是结论，不是需求池**：
+> 数据来源：`.cycles/tech-debt/` 七条 + v0.19 自查新增四条（TD-8 ~ TD-11）+ v0.20.1 自查新增六条（TD-12 ~ TD-17）+ v0.20.2 审计新增六条（TD-18 ~ TD-23）+ v0.20.3 审计新增八条（TD-24 ~ TD-31）+ cycle-27 审计新增四条（TD-32 ~ TD-35）+ cycle-28 审计新增五条（TD-36 ~ TD-40）+ cycle-29/30 审计新增七条（TD-41 ~ TD-47）+ cycle-31 审计新增四条（TD-48 ~ TD-51）+ cycle-32 审计新增九条（TD-52 ~ TD-60）。**本表是结论，不是需求池**：
 > 每条给出「现象 / 本轮状态 / 证据（file:line 或测试名）/ 剩余风险」。
 > 注：TD-7 是本轮修复「路径逃逸」时**自查登记的新条目**（不是起点六条之一），
 > 一并纳入状态表，避免「修一个缺陷生出一个未登记风险」。
@@ -10,8 +10,12 @@
 > - **部分关闭**：常见失败路径被结构性消灭/收窄，但窗口或结构性问题仍在；
 > - **保留**：本轮有意不做，或不属于本插件（写明理由与触发条件）。
 >
-> 复核日期：2026-12-14（北京时间）。状态以本轮最终代码为准；若代码在本表落盘后继续改动，
-> 以 `npm test` 与源码行号为准重核。
+> 复核日期：2026-12-26（北京时间）。状态以本轮最终代码为准；若代码在本表落盘后继续改动，
+> 以 `npm test` 与源码行为为准重核。
+> **cycle-32 拆分注记**：原 `store.ts` 已按职责拆为 `store-contract.ts`（契约）、
+> `backup-store.ts`（备份）、`bundle-identity.ts`（包版本/运行指纹/ mtime）与 `store.ts`
+> （journal/state/snapshot/decision）。本表 TD-1 ~ TD-51 中写 `store.ts:行号` 的引用是
+> 当轮审计快照，方法仍存在但可能位于上述新文件；测试路径与行为证据不变。
 
 ## 1. 总表
 
@@ -68,6 +72,15 @@
 | **TD-49** | 马尔可夫平稳分布的幂法乘四位小数取整概率，概率质量泄漏 | `markovAnalysis` 的幂法直接乘展示层 `row.probabilities`（4 位小数）。1/3 三向分流 → `0.3333×3 = 0.9999`，每轮漏 0.01% 概率质量：实测三分循环链（30×5 条迁移）`converged:false`、平稳分布和 `0.9941`、`monitoring 0.2964`（真值 0.3）；只要取整行有正平稳质量，就永远过不了 `‖π_{k+1}−π_k‖∞ < 1e-9` | **关闭**（cycle-31 审计） | [`markov.ts`](../../src/host/observe/markov.ts) 新增 `transitionMatrix(rows)`，幂法改用精确 `counts / total`（无迁出阶段仍吸收态自环 1）；`probabilities` 保持四位小数展示不变；`tests/unit/observability-math.test.ts` 新增 3 条断言（三分链收敛、`0.3/0.1/0.1`、展示仍是 `0.3333`） | 展示态 `stationary` 仍按四位小数输出，各分量四舍五入之和可能有 ±0.0003 的尾差（4 位小数固有）；`samples = 0` 仍返回 `stationary:null`，`converged:false` 只在 200 轮内真的未收敛时出现 |
 | **TD-50** | 加载耗时 EWMA 低于 LCL 时仍写「在带内」 | `loadTimeEwma` 的 `alert` 只看向上越界（变快不是风险，语义正确），但 label 在 `level < LCL` 时仍拼「加载耗时受控：EWMA … 在 [LCL, UCL]ms 带内」。构造 8 个稳定样本 + 3 个 700ms：EWMA `837ms` < `LCL 987ms`，旧文案声称它在 `[987, 1009]` 带内 | **关闭**（cycle-31 审计） | [`preventive.ts`](../../src/host/observe/preventive.ts) 非预警分支再分叉：`level < lower` ⇒「加载耗时低于下控制限（变快，非风险）：EWMA … < LCL …」；`tests/unit/observability-math.test.ts` 新增 3 条断言（不预警、837/987、label 报「低于下控制限」且不含「带内」） | `alert` 仍为 `false`（不把变快当风险）；`lowerMs` 仍是夹到 ≥0 的四舍五入展示值，分支判定用未取整的 `lower`，边界上 `level === lower` 视为带内 |
 | **TD-51** | CI/Release 的官方 Action 停在 v4（Node 20 目标） | cycle-30 首次实跑在 runner 上得到注解：`checkout@v4` / `setup-node@v4` / `upload-artifact@v4` 以 Node 20 为目标被强制跑在 Node 24；非阻塞，但主版本落后三代且弃用注解会随 runner 清理 Node 20 兼容层而变成硬失败 | **关闭**（cycle-31 审计） | `.github/workflows/{ci,release}.yml` 统一升到 `actions/checkout@v7`（v7.0.1）、`actions/setup-node@v7`（v7.2.0）、`actions/upload-artifact@v7`（v7.0.2）；逐个核对三者的 `action.yml` 仍接受本仓库用到的输入；`push main` 触发的 CI run `49731006592` 实跑验收：Node 22/24 双矩阵与 package 全绿，四个 check-run `annotations_count=0` | 用移动主标签（`@v7`）而非钉 commit SHA，与既有口径一致；后续 runner 再升 Node 大版本时只需看是否有新主版本，不必改工作流语义。checkout v7 禁 fork PR 的 `pull_request_target`/`workflow_run` 行为与本仓库 `push`/`pull_request` 触发面不相交 |
+| **TD-52** | 自动恢复定时器跨拆卸泄漏 | `scheduleAutoRestore()` 裸调 `setTimeout(...).unref()` 并丢弃句柄；面板重载/插件卸载落在 1.5s 窗口内时，旧实例仍触发 `restore()`，对已 dispose 的上下文写状态与决策 | **关闭**（cycle-32） | `auto-restore-scheduler.ts` 单句柄幂等调度 + `dispose()` 永久关闸；`lifecycle-actions.ts` 构造调度器并在 `shutdown()` 先置 `disposed`、同步取消定时器；`tests/unit/auto-restore-scheduler.test.ts` 覆盖触发/取消/dispose/异常隔离与接线断言 | 已开始执行的 `restore()` 本身不强杀（避免 HMR 事务半途）；只在未触发前结构性消灭泄漏。重启后的自动恢复仍由新一轮 boot 负责 |
+| **TD-53** | 标签页隐藏期间轮询仍在打宿主 | `poll-adaptive.ts` 注释承诺隐藏时暂停，但 `GuardPanel` 的 `afterLoad` 只判断 `polling`，定时器每 5–15s 继续请求快照与图谱 | **关闭**（cycle-32） | `shouldSchedulePoll(polling, visible)` 纯函数闸门；`GuardPanel.tsx` 隐藏时不再排下一轮，`visibilitychange` 先清定时器、可见时立即 `run()` 续接；`tests/client/poll-adaptive.test.ts` 新增真值表与结构断言 | 隐藏时已在途的单次请求不中止（自然落地后停住）；后台期间数据变化只在恢复可见时补拉，不做推送 |
+| **TD-54** | 稳定性评分只累计迁移次数、永不随时间恢复 | `stabilityScore` 取历史末尾 6 条迁移做指数衰减，迁移永不过期；恢复后累计 6 次迁移评分永久停在 `0.9×0.25=0.225`，长期落 alarm 带 | **关闭**（cycle-32） | `lifecycle.ts` 衰减只统计最近 `STABILITY_RECENCY_WINDOW_MS = 10min` 内迁移（坏时间戳忽略、未来时间保守计入）；`stabilityScore(now)` 支持注入时刻；`tests/unit/stability-recency.test.ts` 覆盖窗口内/窗口后/恢复阶段/坏时间戳 | 10 分钟窗口是经验参数（覆盖启动与恢复事务时长）；极慢的恢复流程若跨过窗口会提前回到阶段权重，可后续按步骤耗时自适应，当前不引入额外状态 |
+| **TD-55** | 本地 `link:` 包嵌套 chunk 改动漏检 | 运行指纹只 `readdirSync(dist/lib)` 顶层 JS；拆包产物位于 `dist/chunks/*.js` 时，同版本只改嵌套 chunk 不会写 `update`，recency 排序失明 | **关闭**（cycle-32） | `bundle-identity.ts` 有界递归（深度 4 / 文件上限 256 / 跳过符号链接 / 排序确定性）扫描 `.js/.mjs/.cjs`；`tests/unit/store-robustness.test.ts` 覆盖嵌套 chunk 变化检出、`.js.map` 忽略、文件计数 | 仍是指纹不是内容哈希（保留 mtime 的复制可能漏报）；超过 256 文件/深度 4 的超大产物只保证前段有界采样，这是启动性能预算内的明确边界 |
+| **TD-56** | journal 半行尾部吞掉下一次追加 | 进程写一行中途被杀留下无换行半行；下一次 `append/appendSync` 直接拼接，新记录粘在坏行尾部一起变成坏行（连自愈动作也被吞） | **关闭**（cycle-32） | `store.ts` 追加前用 O(1) 读取活动文件最后一个字节，非 `\n` 时先补换行（同步/异步同语义，读取失败不阻断）；`tests/unit/store-robustness.test.ts` 覆盖同步/异步/正常结尾不多插空行 | 已有半行本身仍计 1 条 malformed（不篡改证据，轮转时自然消失）；并发轮转与尾部检查之间仍属极小窗口，最坏多一个空行（解析器忽略），不影响记录 |
+| **TD-57** | `store.ts` 单文件超复杂度预算 | 1317 行、band-detector 复杂度 136（预算 100）；契约、备份 IO、包身份/指纹与主存储混在一个类文件里，评审与单测边界模糊 | **关闭**（cycle-32） | 拆为 `store-contract.ts`（8）、`backup-store.ts`（29）、`bundle-identity.ts`（67）、`store.ts`（42）；公开导出面由 `store.ts` 再导出保持稳定；契约/域边界/导入图测试全绿 | 备份与包身份模块已无 Store 实例依赖；历史文档中的旧行号按技术债顶部注记视为当轮快照 |
+| **TD-58** | `snapshot.json` 损坏事实在面板断链 | 存储层已报告 `corruption.snapshot` 与文件清单，但 `buildPanelSnapshot` 只投影 state/decision，诊断卡也从不渲染 `corrupt`，快照损坏对用户不可见 | **关闭**（cycle-32） | `snapshot.ts` 投影 snapshot/files（files 截 8 条；无 corruption 输入保持旧两字段兼容）；`panel-decisions.ts` 诊断卡新增 integrity 行；`locale/{zh,en}.json` 同步文案；`tests/contract/snapshot-calibration-bayes.test.ts`、`tests/client/corruption-diagnostics.test.ts` 覆盖 | 诊断行只表达「检测到损坏 + .corrupt 现场已保留」，不内嵌修复按钮；修复动作仍由下一轮启动自动重建基线完成 |
+| **TD-59** | 工作流配置 `e2e_cmd` 指向不存在的脚本 | `.cycles/config.yml` 写 `npm run test:tool`，`package.json` 无此脚本；e2e 门禁照配置跑会直接 command not found，属治理配置漂移 | **关闭**（cycle-32） | `.cycles/config.yml` 改为实际存在的 `npm run test:e2e`（`tests/host/tool.test.ts`）；`npm run test:e2e` 实跑通过 | 历史 cycle 归档保留了当时的命令文本，不回写；以当前 config 为真相源 |
+| **TD-60** | 读路由缺方法守卫 | 5 条 GET 读路由 handler 不检查 `req.method`；沙箱实测 `POST /recency-guard/api/snapshot` 返回 200，与 `ROUTE_SURFACE` 的 GET 声明不一致，跨站方法误用被当合法读取 | **关闭**（cycle-32） | `surface/route-method.ts` 叶子模块（零路由依赖）统一 `rejectWrongMethod(req,res,allowed)`（读面 GET / 动作面 POST）；读面非 GET → 405 + `allow: GET`；`routes.ts` 复杂度 101→92；`tests/host/routes.test.ts` 遍历 5 条读路由断言 405/allow/文案；c36 tarball 实测 405 | 只做方法守卫，不替代宿主认证（未鉴权请求仍由宿主回 401）；HEAD 不单独放行，保持与 `ROUTE_SURFACE` 声明一一对应 |
 
 ## 2. 逐条说明（为什么是这个状态）
 

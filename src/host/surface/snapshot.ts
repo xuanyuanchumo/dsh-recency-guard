@@ -67,7 +67,7 @@ export interface PanelSnapshot {
    * 未知版本时守护退到安全空态（看起来像干净启动）；必须让面板也能看到
    * 「文件版本不受支持」，否则数据损坏会被误读成系统正常。
    */
-  corrupt: { state: boolean; decision: boolean }
+  corrupt: { state: boolean; decision: boolean; snapshot?: boolean; files?: string[] }
   /** profile 名。 */
   profile: string
   /** 当前工作区（分区键）。 */
@@ -165,7 +165,8 @@ export interface PanelSnapshot {
     value: BayesScoreValue | null
   }>
   /** 能力矩阵摘要。 */
-  capability: {    total: number
+  capability: {
+    total: number
     exposed: number
     connected: number
     connectivity: number
@@ -459,7 +460,7 @@ export interface SnapshotInput {
    */
   preventive?: PreventiveView
   /** schema 版本降级事实（T15-03；省略 ⇒ 按「无损坏」渲染）。 */
-  corruption?: { state: boolean; decision: boolean }
+  corruption?: { state: boolean; decision: boolean; snapshot?: boolean; files?: string[] }
 }
 
 /**
@@ -564,7 +565,17 @@ export function buildPanelSnapshot(input: SnapshotInput, now = Date.now()): Pane
     // 调用方没传 ⇒ 退回空读数（defined:false + reason），不伪装成「无预警」。
     preventive: input.preventive ?? emptyPreventive(),
     // T15-03：未知 schemaVersion 的降级必须与状态同屏（缺省 = 未读到损坏）。
-    corrupt: input.corruption ?? { state: false, decision: false },
+    // 无 corruption 输入时保持旧的两字段形状（向后兼容旧客户端/夹具契约）；
+    // 有输入时补全 snapshot/files，且 files 最多 8 条（快照面有界）。
+    corrupt:
+      input.corruption === undefined
+        ? { state: false, decision: false }
+        : {
+            state: input.corruption.state === true,
+            decision: input.corruption.decision === true,
+            snapshot: input.corruption.snapshot === true,
+            files: Array.isArray(input.corruption.files) ? input.corruption.files.slice(0, 8) : [],
+          },
     // revision 是**派生**的：同一份事实重算必得同一枚值（哈希而非计数器），
     // 所以它不需要持久化位点，也不会在崩溃后说谎。字段装配唯一在
     // Guard.revisionFactsFrom（见 SnapshotInput 注释）—— 本函数只投影不拼字段。
