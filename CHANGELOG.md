@@ -8,7 +8,7 @@
 `docs/agents/design.md` 的各版本章节里；自 0.20.0 起统一收拢到本文件，
 避免「三处版本叙述各说各话」。
 
-## [0.22.0] - 2026-12-26
+## [0.22.0] - 2026-12-26（已发布；npm `latest`，shasum `913bc031ef5b3ff6e760014f40165f20fdca6ad0`）
 
 本轮主题：**DSH 桌面端 GitHub 源码安装与热更新闭环**（审计 cycle-33）。在保持 DSH 宿主版本
 开放上界（`engines.dsh >=0.2.1-rc.5`、`@deepseek-ai/dsh-*` peers 无上界）不变的前提下，
@@ -74,6 +74,16 @@
   `--silent` 输出（TD-64）；静默 `prepare` + 工作流 `--ignore-scripts` 修复后本地按工作流原样
   命令验证：`npm pack --json --dry-run --ignore-scripts` 解析 13 文件 / 375,540 B，
   `npm pack --silent --ignore-scripts` 输出单行文件名；全量 108/108 与 `release-check` 通过。
+- CI 复跑（`7fd6c09`）run `51896469380`：`verify (node 22)` / `verify (node 24)` /
+  `package (main)` 全部 `success`；Release run `51896487230`：lint / build / 108 测试 /
+  tag=version / `npm publish --provenance` / registry 可见 / GitHub Release 全过；annotated tag
+  `v0.22.0` 指向 `7fd6c09`。npm 侧 `latest=0.22.0`（published `2026-12-26T04:29:07.590Z`）、
+  shasum `913bc031ef5b3ff6e760014f40165f20fdca6ad0`、13 文件、unpackedSize 1,356,511；
+  GitHub Release 附 `dsh-recency-guard-0.22.0.tgz`（375,613 B）。
+- 从 npm 安装真机：新建干净 profile `sb-rg-c43` 安装 registry 的 `dsh-recency-guard@0.22.0`，
+  在宿主 `0.3.0-rc.5` 启动（端口 3098）：stderr 仅 crashpad；未鉴权快照 401，带 Cookie
+  `POST /api/snapshot` 405；快照 `plugin=0.22.0`、`installMode=packaged`、`capability=25`、
+  `gaps=[]`、`journalMalformed=0`、`corrupt=false`、`hmr.available:true`。
 
 ## [0.21.0] - 2026-12-26（已发布；npm `latest`，shasum `d010866a5323f74ba1176a84c9d75f5ca03532d2`）
 

@@ -108,6 +108,17 @@ GitHub Release 资产 `dsh-recency-guard-0.21.0.tgz`（372,375 B）。从 regist
 （`sb-rg-c39`）后在宿主 `0.3.0-rc.5` 上快照 `25/14`、`gaps=[]`、`journalMalformed=0`、`snapshotMs=4`，
 读路由 `POST /api/snapshot` 返回 405。
 
+0.22.0 实跑（2026-12-26）：首轮 CI `51895287206` / Release `51895293451` 暴露
+`prepare` 日志污染 `npm pack --json` / `--silent` 输出（TD-64）；静默 `prepare` +
+工作流 `--ignore-scripts` 修复并重指 `v0.22.0` 后，CI run `51896469380`
+（Node 22 / Node 24 与 package (main) 全绿）、Release run `51896487230`
+（lint / build / 108 测试 / tag 校验 / `npm publish --provenance` / GitHub Release 全绿）；
+npm 侧 `latest=0.22.0`（published `2026-12-26T04:29:07.590Z`、shasum `913bc031ef5b3ff6e760014f40165f20fdca6ad0`、
+13 文件、unpackedSize 1,356,511），GitHub Release 资产 `dsh-recency-guard-0.22.0.tgz`（375,613 B）。
+从 registry 安装到干净 profile（`sb-rg-c43`）后在宿主 `0.3.0-rc.5` 上快照 `plugin=0.22.0`、
+`installMode=packaged`、`25/14`、`gaps=[]`、`journalMalformed=0`、`corrupt=false`；未鉴权 401、
+带 Cookie `POST /api/snapshot` 405。
+
 **只想演练、不发布**：
 
 ```bash
