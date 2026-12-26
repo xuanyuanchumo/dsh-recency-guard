@@ -70,7 +70,7 @@ ANIC eval-runner 以版本变化作为评估缓存失效信号之一，版本没
 ```bash
 npm test && npm run build && npm run release:check   # 发布前置（§1）
 git push origin main                                  # 先让 tag 指向已对齐四锚点的提交
-git tag v0.21.0 && git push origin v0.21.0            # 触发 Release：publish + GitHub Release
+git tag v0.22.0 && git push origin v0.22.0            # 触发 Release：publish + GitHub Release
 ```
 
 流水线里已经包含 lint / build / test / `tag == package.version` 校验 / `npm publish --provenance`，

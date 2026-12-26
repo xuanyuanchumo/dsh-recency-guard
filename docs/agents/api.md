@@ -1,4 +1,4 @@
-# 对外面 API（dsh-recency-guard v0.21.0）
+# 对外面 API（dsh-recency-guard v0.22.0）
 
 > 本文件里的路由 / 工具签名 / 配置项从 `src/host/surface/routes.ts`、
 > `src/host/surface/tool-registration.ts`、`src/host/capability/capability.ts`
@@ -563,6 +563,23 @@ metrics/capability/markov 为 null —— 那些是当前进程的状态机事�
   `{state:false,decision:false,snapshot:false,files:[]}`，与快照同口径。
 - **稳定性评分读数**：`stabilityScore` 公式不变，但衰减只统计最近 10 分钟内的迁移
   （窗口外回到阶段权重）；同一时刻两种实现可能给出不同分数，属模型修正而非契约形状变化。
+
+**v0.22.0 补充（cycle-33，纯追加 / 兼容）**：
+
+- **`status.reload.installMode`**：`reloadView()` / `reloadSummary()` 新增
+  `installMode: 'workspace' | 'packaged' | 'unknown'`。`workspace` = 有源码的本地
+  `link:`/`file:` 副本，可 `build` 后 reload；`packaged` = 只有 `dist/` 的安装副本（npm
+  tarball 或 GitHub `prepare` 后 pnpm 按 `files` 打包），reload 只重读磁盘 `dist`、不能拉取
+  新版本；`unknown` = 缺产物或找不到包根，不伪造判定。
+- **`PanelSnapshot.reload`（可选）**：仅当 `SnapshotInput.reload` 传入时输出
+  `{ stale, revision, installMode, hmr: { available, reason } }`；Guard 面板快照复用 60s 缓存的
+  构建新鲜度投影，不增加每轮询的源码扫描。旧夹具/跨分区只读视图缺省该字段时客户端不渲染提示。
+- **reload 拒绝文案**：`packaged` 副本在「实例已是最新产物（无需重载）」后追加「升级请重新
+  安装目标版本（桌面端 HMR 会热替换），reload 只重读磁盘上已有 dist」；动作三态
+  (`scheduled` / `refused` / `unavailable`) 与字段形状不变。
+- **GitHub 安装形态**：包清单 `package.json.scripts.prepare = node scripts/build.mjs`；
+  `listBundles` 对钉完整 commit 的 Git 依赖将 `update` 标为 `'git'`，`updateBundle` 由 DSH
+  插件管理器执行 remove + install + HMR 重组，不由本插件的 reload 动作代劳。
 
 ### 3.0a v0.12 L4 审计线（journal 的机器可读部分）
 

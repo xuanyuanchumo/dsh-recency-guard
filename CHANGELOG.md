@@ -8,6 +8,52 @@
 `docs/agents/design.md` 的各版本章节里；自 0.20.0 起统一收拢到本文件，
 避免「三处版本叙述各说各话」。
 
+## [0.22.0] - 2026-12-26
+
+本轮主题：**DSH 桌面端 GitHub 源码安装与热更新闭环**（审计 cycle-33）。在保持 DSH 宿主版本
+开放上界（`engines.dsh >=0.2.1-rc.5`、`@deepseek-ai/dsh-*` peers 无上界）不变的前提下，
+补齐 GitHub 源码安装缺失的构建链，并把「重载当前 dist」与「重新安装新版本 + HMR 热替换」
+两条路径在状态、面板与文档里明确区分。
+
+### Added
+
+- **GitHub 源码安装构建链（`prepare`）**：`github:xuanyuanchumo/dsh-recency-guard#<commit>`
+  拉取的是源码提交，仓库 `.gitignore` 排除 `dist/`；此前安装目录没有 `dist/index.js`，宿主
+  加载报 `ModuleNotFoundError`。现在 `package.json` 增加 `"prepare": "node scripts/build.mjs"`，
+  pnpm（经桌面插件管理器或 CLI）安装 Git 依赖时在临时检出内运行 `prepare`，现场构建
+  `dist/index.js`、`dist/host.js`、`dist/client.js`；`scripts/build.mjs` 改为按脚本位置定位包根
+  （cwd 无关）、缺失 esbuild 给出可操作提示、失败时清理 `.client-cjs.tmp` 暂存目录。
+- **`allowBuilds` 授权链文档与校验**：README 新增「GitHub 源码安装（DSH 桌面端）」与
+  「从 GitHub 热更新（DSH 桌面端）」两节，写明钉完整 40 位 commit、桌面端
+  「允许这些脚本并重试」/CLI 写入确切 `allowBuilds` 键（实测为 codeload tarball 键并钉 commit）、
+  新 commit 需重新批准、失败回滚与 `restart-required` 边界。`scripts/release-check.mjs` 新增
+  `prepare`、README 安装指引、DSH peers 无上界三项门禁；新增契约测试
+  `tests/contract/github-install.test.ts`。
+- **安装形态投影（`installMode`）**：`reloadSummary` / `status.reload` 新增
+  `installMode: 'workspace' | 'packaged' | 'unknown'`；`packaged`（只有 dist 的 npm 或 GitHub
+  `prepare` 安装副本）在 reload 拒绝文案与面板确认条明确提示「升级请重新安装目标版本，桌面端
+  HMR 会热替换；reload 只重读磁盘上的 dist」。新增 `panel.reloadPackagedHint` 中英文文案与
+  CSS；新增单测 `tests/unit/install-mode.test.ts`。
+
+### Changed
+
+- **面板快照携带安装形态**：`PanelSnapshot.reload` 复用 Guard 60s 缓存构建新鲜度投影
+  `stale` / `revision` / `installMode` / `hmr`，不增加每 5s 轮询的源码递归扫描；旧夹具缺省字段
+  保持兼容。
+- **热更新文档纠正**：`docs/agents/update-guide.md` 增加 GitHub 路径（路径 C）与三类热更新
+  触发面（本地 `reload`、Git 副本 `updateBundle` / 重装 + HMR、无 HMR 时 `restart-required`），
+  移除「改 `src/index.ts` 必须重启」这一与 v0.20 HMR 能力不符的旧说法。
+
+### Verified
+
+- 全量测试 **108/108**（Core 54 / Host 11 / Client 31 / Contract 12），`lint` 0，`build` 成功；
+  `scripts/build.mjs` 从非仓库 cwd 运行成功。
+- 独立 `DSH_HOME` + 新 profile `sb-rg-c40` 实测 `github:...#3d0a6aa`：
+  首次被 pnpm 构建脚本闸门拦下（预期），写入报错打印的 `allowBuilds` 键后重试安装成功；
+  安装目录含 `dist/{index,host,client}.js`、无 `src/`；宿主 0.3.0-rc.5 启动快照
+  `plugin=0.21.0`、`capability=25`、`gaps=[]`、`installMode=packaged`、HMR available；
+  `POST /recency-guard/api/action/reload` 返回 `refused` 并携带 packaged 重新安装提示。
+
 ## [0.21.0] - 2026-12-26（已发布；npm `latest`，shasum `d010866a5323f74ba1176a84c9d75f5ca03532d2`）
 
 本轮主题：**生命周期、隐藏页性能与存储健壮性治理**（审计 cycle-32）。不新增用户能力面，

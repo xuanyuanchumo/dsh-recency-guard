@@ -1,4 +1,4 @@
-# 架构与设计（dsh-recency-guard v0.21.0）
+# 架构与设计（dsh-recency-guard v0.22.0）
 
 > 版本说明：§0 记 v0.13 的三条设计纪律；§1–§15 是 0.7–0.12.1 的决策链与实测记录，
 > **原文保留**（标题里的历史版本号是事件编号，不是当前版本）。v0.14 / v0.15 的变更以
@@ -1585,3 +1585,58 @@ runtime.Config["~standard"].validate(config)
 最小形状，不依赖 `routes.ts`，因此不会形成环；同时在 routes.ts 加入分支后复杂度一度到 101
 （预算 100），拆出守卫后回到 **92**。测试 `tests/host/routes.test.ts` 遍历 `ROUTE_SURFACE`
 全部 5 条 GET 路由断言 405 / `allow: GET` / 文案，动作路由既有 405 断言保持不变。
+
+## 27. v0.22.0：GitHub 源码安装与桌面端热更新闭环（cycle-33）
+
+### 27.1 问题：源码提交不是构建产物
+
+DSH 桌面端「从 Git 仓库安装」与 CLI `dsh plugin add github:...#<sha>` 拉取的是源码提交
+（`codeload.github.com/.../tar.gz/<commit>`），不是 `npm pack` 的预构建包。本仓库 `.gitignore`
+排除 `dist/`，此前 `package.json` 也没有 `prepare`：安装目录里能读到 `package.json`，却没有
+`dist/index.js`，宿主装载直接 `ModuleNotFoundError`（verification §8.12 的失败现场）。
+
+修法不是把 `dist/` 入库（会让产物与 `src/` 漂移、污染 diff），而是遵循 DSH 官方发布文档：
+在 `package.json` 声明自包含的 `prepare`，由 pnpm 在 Git 依赖安装期构建产物：
+
+- `"prepare": "node scripts/build.mjs"`，与 `build` 共用同一入口，不递归调用 npm/pnpm；
+- `scripts/build.mjs` 用 `import.meta.url` 定位包根并 `process.chdir`，避免 pnpm 临时检出/任意
+  cwd 下写错 `dist`；动态加载 `esbuild`，缺失时打印可操作错误（GitHub 安装需要 devDependencies）；
+- 客户端 CJS 暂存放在 `try/finally` 中清理，失败不遗留 `.client-cjs.tmp`；
+- pnpm ≥10/11 的 `allowBuilds` 是安全闸门：桌面端插件页提供「允许这些脚本并重试」，CLI 需把
+  pnpm 报错打印的确切包键写入 profile 的 `pnpm-workspace.yaml`。实测 `github:` 键形态为
+  `dsh-recency-guard@https://codeload.github.com/xuanyuanchumo/dsh-recency-guard/tar.gz/<commit>`，
+  钉在 commit 上；移到新 commit 后旧批准不覆盖新键，需要重新批准。
+
+### 27.2 两条「热更新」路径的边界
+
+1. **本地构建热重载**（v0.20 已有）：`guard.govern.reload` / 面板「重载插件」校验运行实例
+   revision 与当前 `dist`（`fresh` 判据 + HMR `runExclusive(() => reconcileProfile())` + in-flight
+   史账）。它只重读当前安装目录的 `dist`，不会拉取 Git 新提交。
+2. **Git 副本升级热替换**（宿主插件管理器负责）：Git 依赖是提交快照；`listBundles` 只把
+   钉完整 40 位 commit、清单声明 semver 的组合包标为 `update: 'git'`，`updateBundle(name, version, { spec })`
+   要求新 spec 指向同一仓库/目录且钉完整 commit。HMR 启用时先停旧实例、再安装新提交（重跑
+   `prepare` 重建 `dist`），完成后 host 重组热替换；失败/取消回滚旧副本；无 HMR 或不可替换模块
+   返回 `restart-required`。本插件不越权替宿主改 profile/调用 `updateBundle`。
+
+为了让用户在面板/状态里不再把路径 1 误当成路径 2，引入只读投影 `installMode`：
+
+- `installModeOf(fresh)`：`revision === null` → `unknown`；`newestSourceAt !== null` →
+  `workspace`（有 `src/`，可原地 build）；否则 `packaged`（npm / GitHub `prepare` 后只有
+  `dist/` 与白名单文件）。
+- `reloadSummary` / `status.reload` 输出 `installMode`；`packaged` 副本在「无需重载」拒绝文案
+  追加重新安装 + HMR 提示；`PanelSnapshot.reload` 携带同一投影（复用 Guard 60s 缓存的
+  `buildFreshness()`，不增加每 5s 轮询的 `src/` 递归扫描），面板确认条仅在
+  `installMode === 'packaged'` 时显示中英文提示。
+- 旧夹具不传 `reload` 输入时快照不输出该字段，跨分区只读视图不伪造运行时投影；动作三态与
+  既有字段保持兼容。
+
+### 27.3 兼容与安全边界
+
+- 继续不设 DSH 宿主版本上界：`engines.dsh = ">=0.2.1-rc.5"`、6 个 `@deepseek-ai/dsh-*` peer
+  无 `<`/`||`，`dsh-plugin.json.compat.hosts` 与 `x-host-compat.floor` 同源；`release-check` 与
+  `tests/contract/github-install.test.ts` 双向钉住。
+- `prepare` 只运行本仓库 `scripts/build.mjs`（esbuild 打包本地 `src/` 与 `styles.css`，无网络、
+  无宿主私有 API、不依赖 monorepo）；真正执行安装期脚本的授权由 pnpm `allowBuilds` 与 DSH 插件
+  管理器/用户显式批准，插件不在运行时自行授权或自更新。
+- 实测边界：GitHub 安装用 pnpm 的 `npm install` 在临时检出安装全部 devDependencies（98 包，
+  沙箱约 42s）后运行 `prepare`；这是“源码自包含构建”的代价，换来不把 `dist/` 入库且构建可复现。

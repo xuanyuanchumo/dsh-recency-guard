@@ -3,16 +3,16 @@
 [![CI](https://github.com/xuanyuanchumo/dsh-recency-guard/actions/workflows/ci.yml/badge.svg)](https://github.com/xuanyuanchumo/dsh-recency-guard/actions/workflows/ci.yml)
 [![Release](https://github.com/xuanyuanchumo/dsh-recency-guard/actions/workflows/release.yml/badge.svg)](https://github.com/xuanyuanchumo/dsh-recency-guard/actions/workflows/release.yml)
 
-**v0.21.0** · [GitHub](https://github.com/xuanyuanchumo/dsh-recency-guard) · [问题反馈](https://github.com/xuanyuanchumo/dsh-recency-guard/issues) · MIT · 收录于 [awesome-dsh-plugin](https://github.com/awesome-dsh-plugin/awesome-dsh-plugin)（`category: security`）
+**v0.22.0** · [GitHub](https://github.com/xuanyuanchumo/dsh-recency-guard) · [问题反馈](https://github.com/xuanyuanchumo/dsh-recency-guard/issues) · MIT · 收录于 [awesome-dsh-plugin](https://github.com/awesome-dsh-plugin/awesome-dsh-plugin)（`category: security`）
 
 > DeepSeek Harness 的**插件崩溃恢复守护**：记录第三方 / 实验性插件的安装与更新时序并备份配置；
 > 崩溃后的**下一次启动之前**，把最近更新的嫌疑插件挡在门外；稳定启动后，再把非首要嫌疑放回来。
 >
-> 版本基线（2026-12-26，北京时间）：**0.21.0** 已由 `v0.21.0` tag 的 Release 流水线发布（npm `latest` + GitHub Release）；
-> `latest` / shasum 以 [registry](https://registry.npmjs.org/dsh-recency-guard/latest) 为源，不手抄。
+> 版本基线（2026-12-26，北京时间）：**0.22.0**（`v0.22.0` tag；发布事实以
+> [registry](https://registry.npmjs.org/dsh-recency-guard/latest) 与 GitHub Release 为源，不手抄）。
 > 版本四锚点（`package.json` / 本 README / `docs/agents/` / [`dsh-plugin.json`](dsh-plugin.json)）一致，
 > 派生锚点 `package-lock.json` 已同步。
-> 测试分四层，当前 **106/106 全绿**（Core 53 / Host 11 / Client 31 / Contract 11；以 `npm test` 输出为准），
+> 测试分四层，当前 **108/108 全绿**（Core 54 / Host 11 / Client 31 / Contract 12；以 `npm test` 输出为准），
 > CI 在 `windows-latest`（Node 22 / 24）上以真实 `@deepseek-ai/dsh@0.3.0-rc.2` 运行时复跑同一套。
 
 ---
@@ -60,8 +60,8 @@ dsh plugin --profile <profile名> add dsh-recency-guard
 dsh plugin --profile <profile名> add dsh-recency-guard@latest
 ```
 
-> 版本对应：本 README 描述 **0.21.0**（2026-12-26 发布，由 GitHub Actions 的 `v0.21.0` tag
-> 流水线发布并带 provenance）。
+> 版本对应：本 README 描述 **0.22.0**（2026-12-26，GitHub 源码 `prepare` 构建链与桌面端热更新闭环；
+> 发布事实以 [registry](https://registry.npmjs.org/dsh-recency-guard/latest) 为源）。
 > shasum / 日期这类「发布后才存在的事实」一律以
 > [registry](https://registry.npmjs.org/dsh-recency-guard/latest) 为源，不手抄——
 > v0.19.0 曾因手抄本地 pack 的临时 shasum 造成 README 漂移，已修。
@@ -110,8 +110,8 @@ GitHub spec 拉取的是**源码提交**而不是 npm 预构建包；本仓库�
 
    ```yaml
    allowBuilds:
-     # 键按 pnpm 报错原文复制（Git 托管包会钉到本次 commit）
-     "<pnpm 打印的 dsh-recency-guard GitHub 键>": true
+     # 键按 pnpm 报错原文复制；github: 安装实测形态为 codeload tarball 键并钉到本次 commit
+     "dsh-recency-guard@https://codeload.github.com/xuanyuanchumo/dsh-recency-guard/tar.gz/<commit>": true
    ```
 
    批准即授权该 commit 的安装期脚本在本机以当前用户权限执行；本仓库的 `prepare` 只运行本地
@@ -500,6 +500,7 @@ npm run extract-runtime # Host 层测试前置（runtime/ 缺失时先解出）
 
 | 版本 | 一句话 |
 | --- | --- |
+| **0.22.0**（2026-12-26） | **DSH 桌面端 GitHub 安装与热更新闭环**：`package.json` 新增 `prepare`（在 pnpm Git 安装期用 esbuild 现场构建 `dist/`，修复源码提交无产物导致 `ModuleNotFoundError`）；构建脚本 cwd 无关、暂存目录必清理、缺 esbuild 有可操作提示；README/update-guide 补全钉 commit 的 `github:` 安装、`allowBuilds` 授权（含新 commit 需重新批准）、`updateBundle`/重装 + HMR 热替换与回滚边界；`status.reload`/面板新增 `installMode`（workspace/packaged/unknown）与 packaged 升级提示；DSH 宿主版本继续保持开放上界。新增契约与单测，总数 108/108。 |
 | **0.21.0**（2026-12-26 发布，npm `latest`） | **生命周期、性能与存储健壮性治理**：自动恢复定时器纳入调度器并在 shutdown/dispose 取消（杜绝拆卸后写状态）；隐藏标签页真正停止排程、恢复可见立即续接轮询；`stabilityScore` 衰减改为 10 分钟时效窗口（恢复后不再永久告警）；本地包指纹递归扫描 `dist/lib` 嵌套 chunk；journal 半行崩溃尾部自动补换行避免吞掉下一条事件；`snapshot.json` 损坏事实进入快照与诊断卡；读路由非 GET 返回 405 + `allow: GET`（方法守卫抽为 `route-method.ts`，`routes.ts` 复杂度 92）；`store.ts` 按契约/备份/包指纹拆分为 666 行、复杂度 136→42。 |
 | **0.20.4**（2026-12-16 发布） | **数学模型读数的诚实性与数值正确性**：休哈特控制带补上越界 `upperBreaches`，「过程受控」只在双侧都不越界时成立（变稀不再被写成「均在带内」）；马尔可夫平稳分布的幂法改用精确转移矩阵 `counts/total`（旧实现乘四位小数取整概率，三分链行和 0.9999 → 平稳分布和 0.9941 且伪「未收敛」）；加载耗时 EWMA 低于 LCL 时如实报「低于下控制限（变快，非风险）」；CI/Release 官方 Action 升到 v7（Node 24，0 弃用注解）。新增 10 条回归断言。 |
 | **0.20.3**（2026-12-15 发布，npm `latest`） | **结构收口、开放兼容与 CI/CD**：分区索引改「每分区引用文件 + 读取合成」，`apply()` 只写自己的键，强杀窗口结构性消失（TD-6 关闭）；`rescue` 合成引用并接受「只剩分区目录」的显式键，默认分区按可解析时刻而非字典序选择；风险频率比率夹到 `[0,1]`；`dsh-plugin.json` 补漏掉的 reload 路由，`compat.hosts` 改单一开放式下限 `>=0.2.1-rc.5` 并声明 `open-ended`；请求体超限不再全量缓存、patch 回读三态、归档清单先行；GitHub Actions 双流水线（CI + tag 发布）与真实宿主运行时夹具。 |
