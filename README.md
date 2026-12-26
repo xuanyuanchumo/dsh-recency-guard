@@ -116,6 +116,8 @@ GitHub spec 拉取的是**源码提交**而不是 npm 预构建包；本仓库�
 
    批准即授权该 commit 的安装期脚本在本机以当前用户权限执行；本仓库的 `prepare` 只运行本地
    esbuild 打包，不访问网络。**只对可信来源且已核对的 commit 批准。**
+   若失败后 profile 的 `pnpm-workspace.yaml` 留下 `...: set this to true or false` 的待确认占位行，
+   手工重试前将其改为 `true`（或删除该行，只保留一条 `true` 键，避免重复键）。
 
 4. 安装完成时 `dist/` 已由 `prepare` 生成，宿主加载的是该 commit 的构建产物；桌面端 HMR 会热挂载，
    没有 HMR 的 profile 按提示重启。插件管理器在安装前会做 GitHub 连接检查并有界超时，失败/取消时
@@ -480,11 +482,11 @@ npm install
 npm run build           # esbuild 双产物：dist/index.js（宿主）+ dist/client.js（客户端）
 npx tsc --noEmit        # 类型
 npm run lint            # 类型 + 未使用符号
-npm test                # 分层运行器：Core 53 / Host 11 / Client 31 / Contract 11 = 106
+npm test                # 分层运行器：Core 54 / Host 11 / Client 31 / Contract 12 = 108
 npm run extract-runtime # Host 层测试前置（runtime/ 缺失时先解出）
 ```
 
-- 当前基线：`npm test` **106/106 通过**、`npx tsc --noEmit` 0 错误（2026-12-26 实测；
+- 当前基线：`npm test` **108/108 通过**、`npx tsc --noEmit` 0 错误（2026-12-26 实测；
   CI 在 Node 22 / 24 双矩阵、真实 `@deepseek-ai/dsh@0.3.0-rc.2` 运行时下复跑）。
 - 验证顺序固定：**build → typecheck → lint → test**，全部零错误才算完成。
 - **CI/CD**：推 `main` / PR 由 GitHub Actions 在 `windows-latest`（Node 22 / 24 双矩阵）跑

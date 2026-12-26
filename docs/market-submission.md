@@ -1,4 +1,4 @@
-# awesome-dsh-plugin 投稿材料（v0.21.0）
+# awesome-dsh-plugin 投稿材料（v0.22.0）
 
 > 依据 <https://github.com/awesome-dsh-plugin/awesome-dsh-plugin/blob/main/contributing.md>
 > （2026-11-13 复核该文件当前内容）。
@@ -65,7 +65,7 @@ node -e "const fs=require('fs');const t=fs.readFileSync('docs/market-submission.
 | offline rescue CLI that can also apply or restore a quarantine (dry-run by default, two-phase with hash checks) | [`rescue.mjs`](../bin/rescue.mjs)（零依赖；只读命令 + `apply`/`restore`；`prepared→applied`、before/afterHash、`--resume` 原 index 回插；退出码 0/1/2/3） | [`rescue-cli.test.ts`](../tests/unit/rescue-cli.test.ts) |
 | Optional peers are lazily resolved so an incomplete host environment can never make the plugin fail to load | [`tool-registration.ts`](../src/host/surface/tool-registration.ts) 的 `loadDefineTool` + [`index.ts`](../src/index.ts) 的 `loadSchemastery` | [`install-resilience.test.ts`](../tests/contract/install-resilience.test.ts) |
 
-**数字口径**：`npm test` = **106/106 通过**（Core 53 / Host 11 / Client 31 / Contract 11），
+**数字口径**：`npm test` = **108/108 通过**（Core 54 / Host 11 / Client 31 / Contract 12），
 `npx tsc --noEmit` 0 错误（2026-12-26 实测）。描述里没有出现「46 tools / 六大领域」
 这类需要逐项计数的数字，避免与实现漂移。
 
@@ -73,7 +73,7 @@ node -e "const fs=require('fs');const t=fs.readFileSync('docs/market-submission.
 
 - [x] `package.json` 声明 `dsh.bundle.patch`（`./cordis.patch.yml`）—— **被拒首因**已避开。
 - [x] 仓库根存在 `cordis.patch.yml`，且内含 `insert: [{ id, name }]` 声明。
-- [x] 真实可用代码：**106 项**测试分层全绿（Core 53 / Host 11 / Client 31 / Contract 11）。
+- [x] 真实可用代码：**108 项**测试分层全绿（Core 54 / Host 11 / Client 31 / Contract 12）。
 - [x] 描述里的新能力可逐句核对：确定性冲突四类 finding 带出处；贪心最小隔离含依赖联动与
       `unresolved` 上屏；rescue 写面默认 dry-run + 两阶段哈希；预防性预警只上屏、关闭链路零依赖
       （源码扫描测试）；自适应刷新有纯函数 + 接线测试（见 §2）。

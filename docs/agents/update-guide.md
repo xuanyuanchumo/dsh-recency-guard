@@ -119,6 +119,7 @@ dsh plugin --profile desktop add file:/D/Projects/TraeProjects/dsh-recency-guard
    CLI 等价于 `dsh plugin --profile <沙箱profile> add github:xuanyuanchumo/dsh-recency-guard#<commit>`。
 3. 首次安装会被 pnpm 依赖脚本闸门拦下：桌面端点 **「允许这些脚本并重试」**；CLI 把报错里打印的
    确切包键写入 profile 的 `pnpm-workspace.yaml` 的 `allowBuilds:` 后重试（键按报错原文复制，会钉 commit）。
+   若失败后该文件留下 `...: set this to true or false` 占位行，改为 `true` 或删除后再重试（避免重复键）。
 4. 更新 Git 副本：Discover 中插件索引若给出同仓库、同目录、钉完整 commit 的新 spec，点更新；
    或卸载后以新 commit 重装。插件管理器走 `updateBundle`（Git 副本）或 remove + install：
    先停旧实例、再装新提交并重跑 `prepare`；有 HMR 时由 `reconcileProfile` 热替换，无需重启；

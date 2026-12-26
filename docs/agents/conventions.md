@@ -310,7 +310,7 @@ React 合成事件冒泡、指针捕获异常、手势互斥，在纯函数测�
 - **不可观测死分支先转成可观测，再断言**：如 `roundBudget(P)=P+1` + `PlanOptions.roundBudget`
   注入小预算，让「预算耗尽」成为可断言分支；**不要给死分支补假测试**。
 
-当前基线：`npm test` **106/106**，`npx tsc --noEmit` 0，`npm run lint` 0。
+当前基线：`npm test` **108/108**，`npx tsc --noEmit` 0，`npm run lint` 0。
 
 ## 6.5 v0.17 新增纪律（研究闭环 / schema 版本 / 自适应轮询）
 

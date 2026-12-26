@@ -46,13 +46,25 @@
 
 ### Verified
 
-- 全量测试 **108/108**（Core 54 / Host 11 / Client 31 / Contract 12），`lint` 0，`build` 成功；
-  `scripts/build.mjs` 从非仓库 cwd 运行成功。
+- 全量测试 **108/108**（Core 54 / Host 11 / Client 31 / Contract 12），`typecheck` / `lint` 0，`build` 成功；
+  `scripts/build.mjs` 从非仓库 cwd 运行成功；`release-check --require-dist` ALL PASS。
 - 独立 `DSH_HOME` + 新 profile `sb-rg-c40` 实测 `github:...#3d0a6aa`：
-  首次被 pnpm 构建脚本闸门拦下（预期），写入报错打印的 `allowBuilds` 键后重试安装成功；
-  安装目录含 `dist/{index,host,client}.js`、无 `src/`；宿主 0.3.0-rc.5 启动快照
+  首次被 pnpm 构建脚本闸门拦下（预期），写入报错打印的 `allowBuilds` 键后重试安装成功（42.4s）；
+  安装目录含 `dist/{index,host,client}.js`、无 `src/` / `scripts/`；宿主 0.3.0-rc.5 启动快照
   `plugin=0.21.0`、`capability=25`、`gaps=[]`、`installMode=packaged`、HMR available；
   `POST /recency-guard/api/action/reload` 返回 `refused` 并携带 packaged 重新安装提示。
+- 本机真实 GitHub HTTPS `git ls-remote` 超时（>30s）：探针对 `bce37ad` 调 `updateBundle` 在
+  5000ms 连接检查处失败（`failedAt:"spec-host"`、`kind:"timeout"`），profile 未改、旧版继续运行。
+- 本地 Git 远端 `sb-rg-c41`（`v021→3d0a6aa`、`main→bce37ad`）：新 commit 未批准时
+  `updateBundle` 报 `pendingBuilds` + `kind:"build-blocked"` 并 `restore` 回 0.21.0（独立快照
+  `plugin=0.21.0`、`installMode=packaged`）；批准新键后重试 `application:"applied"`、
+  `changed:true`、`version:"0.22.0"`，`prepare` 输出 `build: host + client ready`，宿主 PID 10700
+  全程未重启，更新后快照 `plugin=0.22.0`、`installMode=packaged`、`gaps=[]`、`hmr.available:true`。
+- 全新 profile `sb-rg-c42` 实测桌面 `pluginManager.installBundle` 等价流程：首次返回
+  `application:"failed"` + `pendingBuilds`；带 `approvedBuilds` 重试返回 `application:"applied"`、
+  `version:"0.22.0"`，宿主 PID 9420 未重启，快照 `plugin=0.22.0`、`capability=25`、`gaps=[]`。
+- 桌面真机只读核验：宿主 PID 1028 监听 3081 未动，desktop profile Junction 解析版本 `0.22.0`；
+  一次性沙箱与探针已清理。
 
 ## [0.21.0] - 2026-12-26（已发布；npm `latest`，shasum `d010866a5323f74ba1176a84c9d75f5ca03532d2`）
 
