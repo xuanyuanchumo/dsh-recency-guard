@@ -1,6 +1,6 @@
 {
   "name": "dsh-recency-guard",
-  "version": "0.23.0",
+  "version": "0.24.0",
   "description": "Crash-recovery guard for DeepSeek Harness: records third-party/experimental plugin install & update recency, backs up their config, and after a crash auto-disables the most-recently-updated plugin(s) so the profile boots again, then restores stable config. Ships a management panel with quantified observability, an interactive capability graph, per-project partition isolation, archive-and-reset, and an offline rescue CLI.",
   "license": "MIT",
   "type": "module",
@@ -25,6 +25,8 @@
     "locale",
     "assets",
     "screenshots.json",
+    "kb",
+    "skills",
     "dsh-plugin.json",
     "README.md",
     "LICENSE"
@@ -46,6 +48,9 @@
     "prepare": "node scripts/build.mjs --quiet",
     "typecheck": "tsc --noEmit",
     "lint": "tsc --noEmit --noUnusedLocals --noUnusedParameters",
+    "kb:build": "node scripts/kb-build.mjs",
+    "kb:check": "node scripts/kb-check.mjs",
+    "check:boundaries": "node scripts/check-boundaries.mjs",
     "extract-runtime": "node scripts/extract-runtime.mjs",
     "repair-patch": "tsx scripts/repair-patch.mjs",
     "test": "tsx tests/run.ts",

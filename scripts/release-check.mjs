@@ -105,7 +105,11 @@ console.log('\n== 宿主兼容声明：开放下限且三处同源 ==')
 console.log('\n== 发布物形态 ==')
 {
   const files = Array.isArray(pkg.files) ? pkg.files : []
-  check('package.json.files 含 dist / dsh-plugin.json / README.md', ['dist', 'dsh-plugin.json', 'README.md'].every((f) => files.includes(f)), files)
+  check(
+    'package.json.files 含 dist / kb / skills / dsh-plugin.json / README.md',
+    ['dist', 'kb', 'skills', 'dsh-plugin.json', 'README.md'].every((f) => files.includes(f)),
+    files,
+  )
   check('main 指向 dist/index.js', pkg.main === 'dist/index.js', pkg.main)
   check('.npmrc 不含明文 token（只允许 ${ENV} 引用）', readNpmrcHasNoLiteralToken(), 'npmrc')
 

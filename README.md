@@ -3,17 +3,17 @@
 [![CI](https://github.com/xuanyuanchumo/dsh-recency-guard/actions/workflows/ci.yml/badge.svg)](https://github.com/xuanyuanchumo/dsh-recency-guard/actions/workflows/ci.yml)
 [![Release](https://github.com/xuanyuanchumo/dsh-recency-guard/actions/workflows/release.yml/badge.svg)](https://github.com/xuanyuanchumo/dsh-recency-guard/actions/workflows/release.yml)
 
-**v0.23.0** · [GitHub](https://github.com/xuanyuanchumo/dsh-recency-guard) · [问题反馈](https://github.com/xuanyuanchumo/dsh-recency-guard/issues) · MIT · 收录于 [awesome-dsh-plugin](https://github.com/awesome-dsh-plugin/awesome-dsh-plugin)（`category: security`）
+**v0.24.0** · [GitHub](https://github.com/xuanyuanchumo/dsh-recency-guard) · [问题反馈](https://github.com/xuanyuanchumo/dsh-recency-guard/issues) · MIT · 收录于 [awesome-dsh-plugin](https://github.com/awesome-dsh-plugin/awesome-dsh-plugin)（`category: security`）
 
 > DeepSeek Harness 的**插件崩溃恢复守护**：记录第三方 / 实验性插件的安装与更新时序并备份配置；
 > 崩溃后的**下一次启动之前**，把最近更新的嫌疑插件挡在门外；稳定启动后，再把非首要嫌疑放回来。
 >
-> 版本基线（2027-01-01，北京时间）：**0.23.0** 已由 `v0.23.0` tag 的 Release 流水线发布（npm `latest` + GitHub Release）；
+> 版本基线（2027-01-01，北京时间）：**0.24.0** 由 `v0.24.0` tag 的 Release 流水线发布（npm `latest` + GitHub Release）；
 > `latest` / shasum 以 [registry](https://registry.npmjs.org/dsh-recency-guard/latest) 与 GitHub Release 为源，不手抄
-> （本次发布事实见下方「版本记录」与 [`docs/agents/verification.md`](docs/agents/verification.md) §8.22）。
+> （本次发布事实见下方「版本记录」与 [`docs/agents/verification.md`](docs/agents/verification.md) §8.23）。
 > 版本四锚点（`package.json` / 本 README / `docs/agents/` / [`dsh-plugin.json`](dsh-plugin.json)）一致，
 > 派生锚点 `package-lock.json` 已同步。
-> 测试分四层，当前 **109/109 全绿**（Core 55 / Host 11 / Client 31 / Contract 12；以 `npm test` 输出为准），
+> 测试分四层，当前 **112/112 全绿**（Core 56 / Host 12 / Client 31 / Contract 13；以 `npm test` 输出为准），
 > CI 在 `windows-latest`（Node 22 / 24）上以真实 `@deepseek-ai/dsh@0.4.0-rc.2` 运行时复跑同一套。
 
 ---
@@ -61,9 +61,9 @@ dsh plugin --profile <profile名> add dsh-recency-guard
 dsh plugin --profile <profile名> add dsh-recency-guard@latest
 ```
 
-> 版本对应：本 README 描述 **0.23.0**（2027-01-01 发布，由 GitHub Actions 的 `v0.23.0` tag
-> 流水线发布并带 provenance；DSH 0.4.0-rc.2 兼容基线、锁残留自愈、卸载守护行清理与样式分域拆分；
-> GitHub 源码 `prepare` 构建链与桌面端热更新闭环继续沿用）。
+> 版本对应：本 README 描述 **0.24.0**（2027-01-01 发布，由 GitHub Actions 的 `v0.24.0` tag
+> 流水线发布并带 provenance；内置中文知识库与运行时专业技能、知识库安全读取、代码规模边界门；
+> DSH 0.4.0-rc.2 兼容基线与热更新闭环继续沿用）。
 > shasum / 日期这类「发布后才存在的事实」一律以
 > [registry](https://registry.npmjs.org/dsh-recency-guard/latest) 为源，不手抄——
 > v0.19.0 曾因手抄本地 pack 的临时 shasum 造成 README 漂移，已修。
@@ -225,7 +225,10 @@ dsh plugin --profile <profile名> add link:/绝对路径/dsh-recency-guard
 | 可交互能力图谱 | 节点 / 边 / 缺口 / 小地图 | [`GuardGraph.tsx`](src/client/graph/GuardGraph.tsx)、[`graph-interaction.ts`](src/client/graph/graph-interaction.ts) | [`graph-model.test.ts`](tests/client/graph-model.test.ts)、[`graph-focus.test.ts`](tests/client/graph-focus.test.ts)、[`graph-keyboard.test.ts`](tests/client/graph-keyboard.test.ts) |
 | 项目隔离 | 隔离卡 + `?partition=<key>` | [`isolation.ts`](src/host/core/isolation.ts) | [`isolation-journey.test.ts`](tests/host/isolation-journey.test.ts)、[`isolation-parallel.test.ts`](tests/host/isolation-parallel.test.ts) |
 | 归档与重置 | `archive` / `archives` | [`archive.ts`](src/host/data/archive.ts) | [`core.test.ts`](tests/unit/core.test.ts)、[`resilience-fallback.test.ts`](tests/unit/resilience-fallback.test.ts) |
-| 工具 `recency_guard`（9 个 action） | 命令窗口卡片与文本 | [`tool-registration.ts`](src/host/surface/tool-registration.ts)、[`tool-dispatch.ts`](src/host/surface/tool-dispatch.ts)、[`tool-render.ts`](src/host/surface/tool-render.ts) | [`tool.test.ts`](tests/host/tool.test.ts)、[`display-truncation.test.ts`](tests/host/display-truncation.test.ts) |
+| 工具 `recency_guard`（11 个 action） | 命令窗口卡片与文本；含知识库检索/阅读 | [`tool-registration.ts`](src/host/surface/tool-registration.ts)、[`tool-dispatch.ts`](src/host/surface/tool-dispatch.ts)、[`tool-render-kb.ts`](src/host/surface/tool-render-kb.ts) | [`tool.test.ts`](tests/host/tool.test.ts)、[`knowledge-tool.test.ts`](tests/host/knowledge-tool.test.ts) |
+| 内置中文知识库（v0.24） | `kb-search` / `kb-read`；中文二元组 + BM25；惰性索引与指纹缓存；白名单安全读取 | [`kb-search.ts`](src/host/knowledge/kb-search.ts)、[`kb-service.ts`](src/host/knowledge/kb-service.ts)、[`kb-read.ts`](src/host/knowledge/kb-read.ts) | [`knowledge.test.ts`](tests/unit/knowledge.test.ts)、[`knowledge.test.ts`](tests/contract/knowledge.test.ts) |
+| 运行时专业技能（v0.24） | 宿主可选 `skills` 服务自动注册；服务缺席时降级；模板变量注入 `KB_ROOT` | [`kb-skills.ts`](src/host/knowledge/kb-skills.ts)、[`wire-knowledge.ts`](src/host/knowledge/wire-knowledge.ts) | [`knowledge.test.ts`](tests/unit/knowledge.test.ts)、[`knowledge.test.ts`](tests/contract/knowledge.test.ts) |
+| 知识库/技能与代码边界门（v0.24） | `kb:build` / `kb:check` / `check-boundaries` 纳入 CI 与契约测试 | [`kb-lib.mjs`](scripts/kb-lib.mjs)、[`check-boundaries.mjs`](scripts/check-boundaries.mjs) | [`knowledge.test.ts`](tests/contract/knowledge.test.ts) |
 | 写动作乐观并发（409 不执行） | 面板冲突提示 | [`change-guard.ts`](src/host/core/change-guard.ts)、[`routes.ts`](src/host/surface/routes.ts) | [`change-guard.test.ts`](tests/unit/change-guard.test.ts)、[`routes.test.ts`](tests/host/routes.test.ts)、[`api-conflict.test.ts`](tests/client/api-conflict.test.ts) |
 | 能力清单双向比对 | 能力缺口卡 | [`capability-specs.ts`](src/host/capability/capability-specs.ts) | [`capability.test.ts`](tests/contract/capability.test.ts) |
 | 离线逃生 CLI | 宿主起不来时查现场 / 止血 / 回插 | [`rescue.mjs`](bin/rescue.mjs) | [`rescue-cli.test.ts`](tests/unit/rescue-cli.test.ts) |
@@ -259,7 +262,7 @@ dsh plugin --profile <profile名> add link:/绝对路径/dsh-recency-guard
 
 - **缩放**：`Ctrl/⌘ + 滚轮`（指针为锚），或工具栏 `+` / `-`；普通滚轮滚面板，不吞手势。
 - **默认 fit-all**：首帧优先铺满全图；内容多时文字会偏小，可点工具栏「放大视图」。
-  25 节点规模下首帧会自动放大到可读比例。
+  29 节点规模下首帧会自动放大到可读比例。
 - **放大视图**：高度按**像素**（不是 `vh`），窗口变化不挤压图形；收起后**保留缩放**，
   不把用户视角打回默认。
 - **平移 / 拖拽**：拖画布平移；拖节点做**用户叠加层**位移，数据轮询不会重置它。
@@ -483,13 +486,16 @@ npm install
 npm run build           # esbuild 双产物：dist/index.js（宿主）+ dist/client.js（客户端）
 npx tsc --noEmit        # 类型
 npm run lint            # 类型 + 未使用符号
-npm test                # 分层运行器：Core 55 / Host 11 / Client 31 / Contract 12 = 109
+npm test                # 分层运行器：Core 56 / Host 12 / Client 31 / Contract 13 = 112
+npm run kb:build        # 扫描 kb/ 生成 kb/索引.json
+npm run kb:check        # 校验知识库文档、技能、链接与索引同步
+npm run check:boundaries # 新代码 400 行硬上限 + 历史超长文件只减不增基线
 npm run extract-runtime # Host 层测试前置（runtime/ 缺失时先解出）
 ```
 
-- 当前基线：`npm test` **109/109 通过**、`npx tsc --noEmit` 0 错误（2027-01-01 实测；
+- 当前基线：`npm test` **112/112 通过**、`npx tsc --noEmit` 0 错误（2027-01-01 实测；
   CI 在 Node 22 / 24 双矩阵、真实 `@deepseek-ai/dsh@0.4.0-rc.2` 运行时下复跑）。
-- 验证顺序固定：**build → typecheck → lint → test**，全部零错误才算完成。
+- 验证顺序固定：**build → typecheck → lint → kb:check → check:boundaries → test**，全部零错误才算完成。
 - **CI/CD**：推 `main` / PR 由 GitHub Actions 在 `windows-latest`（Node 22 / 24 双矩阵）跑
   lint → build → test → 发布一致性门 → 打包冒烟；发版只需打 `v*` tag，Release 流水线
   校验 `tag == package.version` 后 `npm publish --provenance` 并建 Release。
@@ -503,6 +509,7 @@ npm run extract-runtime # Host 层测试前置（runtime/ 缺失时先解出）
 
 | 版本 | 一句话 |
 | --- | --- |
+| **0.24.0**（2027-01-01 发布） | **内置中文知识库与运行时专业技能 + 代码边界门**（cycle-35）：新增 `kb/` 中文知识库（10 篇索引文档 + 编写规范）与 `skills/` 两个运行时技能；工具新增 `kb-search` / `kb-read`（中文二元组 BM25、指纹缓存、路径白名单安全读取、调用错误码与诚实降级）；宿主可选 `skills` 服务自动注册与生命周期绑定，缺席时降级不影响守护；能力清单 25→29 条、工具 action 9→11 个，新增 `knowledge` 事实类型与技能注册面双向契约；`kb:build` / `kb:check` / `check-boundaries` 门禁纳入 CI 与 Release，`.gitattributes` 统一 LF；测试 109→112/112。 |
 | **0.23.0**（2027-01-01 发布，npm `latest`，shasum `f0aed0b35729bf094e3bf59322cf849b490ff73f`） | **DSH 0.4.0-rc.2 兼容基线 + 锁/守护行残留自愈 + 样式分域**：依赖升级到 `@deepseek-ai/dsh@0.4.0-rc.2` 全家桶（cordis 4.3.0 / schemastery 3.21.0 / loader·include·group 1.3.0 / timer 1.4.0），运行时夹具与 CI/Release 默认版本同步；`extract-runtime` 修复 0.4 asar 头部偏移（少 2 字节导致全量截断），新增 `DSH_ASAR_PATH` 与越界校验；`cleanStaleLocks` 扩展识别 `.lock.takeover-<16hex>` / `.lockwrite.tmp` 并在分区索引与 apply 根目录路径自愈；卸载/升级导致清单不再声明本插件时，按「校验→原子写→回读」清理 `cordis.patch.yml` 中本插件写入的多行 `!!js` 守护行（清单不可读保守跳过）；2060 行 `styles.css` + 370 行 `styles.ts` 按领域拆为 `src/client/styles/*.css`（均 <500 行，合并顺序与原层叠等价）；测试新增锁/守护行清理回归，总数 109/109。 |
 | **0.22.0**（2026-12-26 发布，npm `latest`） | **DSH 桌面端 GitHub 安装与热更新闭环**：`package.json` 新增 `prepare`（静默执行 `node scripts/build.mjs --quiet`，在 pnpm Git 安装期用 esbuild 现场构建 `dist/`，修复源码提交无产物导致 `ModuleNotFoundError`）；构建脚本 cwd 无关、暂存目录必清理、缺 esbuild 有可操作提示；README/update-guide 补全钉 commit 的 `github:` 安装、`allowBuilds` 授权（含新 commit 需重新批准）、`updateBundle`/重装 + HMR 热替换与回滚边界；`status.reload`/面板新增 `installMode`（workspace/packaged/unknown）与 packaged 升级提示；DSH 宿主版本继续保持开放上界。新增契约与单测，总数 108/108。 |
 | **0.21.0**（2026-12-26 发布，npm `latest`） | **生命周期、性能与存储健壮性治理**：自动恢复定时器纳入调度器并在 shutdown/dispose 取消（杜绝拆卸后写状态）；隐藏标签页真正停止排程、恢复可见立即续接轮询；`stabilityScore` 衰减改为 10 分钟时效窗口（恢复后不再永久告警）；本地包指纹递归扫描 `dist/lib` 嵌套 chunk；journal 半行崩溃尾部自动补换行避免吞掉下一条事件；`snapshot.json` 损坏事实进入快照与诊断卡；读路由非 GET 返回 405 + `allow: GET`（方法守卫抽为 `route-method.ts`，`routes.ts` 复杂度 92）；`store.ts` 按契约/备份/包指纹拆分为 666 行、复杂度 136→42。 |

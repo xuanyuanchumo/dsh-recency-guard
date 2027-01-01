@@ -7,6 +7,7 @@
  */
 
 import type { CapabilityRecord } from './capability.ts'
+import { KNOWLEDGE_CAPABILITY_SPECS } from './capability-specs-knowledge.ts'
 
 /** 能力清单。 */
 export const CAPABILITY_SPECS: readonly CapabilityRecord[] = [
@@ -452,7 +453,9 @@ export const CAPABILITY_SPECS: readonly CapabilityRecord[] = [
     exposedActions: ['backups'],
     hostServices: ['tools'],
   },
-] as const
+  // ---------- 知识库与运行时技能（cycle-35） ----------
+  ...KNOWLEDGE_CAPABILITY_SPECS,
+]
 
 /**
  * 构建能力图。

@@ -1,0 +1,18 @@
+# 统一，不使用平台自动换行，避免 Windows 编辑后出现整文件 CRLF 假 diff。
+* text=auto eol=lf
+
+*.cmd text eol=crlf
+
+# 二进制资源不做行尾转换。
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.webp binary
+*.ico binary
+*.tgz binary
+*.zip binary
+
+# 生成/第三方目录不参与语言统计。
+dist/** linguist-generated=true
+package-lock.json linguist-generated=true

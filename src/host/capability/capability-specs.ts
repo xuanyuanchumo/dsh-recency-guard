@@ -1,5 +1,6 @@
 import {
   CapabilityGraph,
+  SKILL_SURFACE,
   TOOL_SURFACE,
   declaredExposedNames,
   declaredHostServices,
@@ -106,11 +107,13 @@ export interface RegistrationSurface {
   toolName: string
   toolActions: readonly string[]
   routes: readonly RouteSurfaceEntry[]
+  /** 运行时技能注册名（cycle-35）；宿主 skills 服务缺席时该面为空。 */
+  skills?: readonly string[]
 }
 
 /** 当前真实的注册面。 */
 export function currentRegistrationSurface(): RegistrationSurface {
-  return { toolName: TOOL_SURFACE.name, toolActions: TOOL_SURFACE.actions, routes: ROUTE_SURFACE }
+  return { toolName: TOOL_SURFACE.name, toolActions: TOOL_SURFACE.actions, routes: ROUTE_SURFACE, skills: SKILL_SURFACE.names }
 }
 
 /** 一条注册面缺口。 */
@@ -126,6 +129,8 @@ export interface SurfaceGap {
     | 'missing-consumer' // 非暴露能力没有消费方（产出无人读）
     | 'host-service-not-injected' // 声明的宿主服务不在 inject 面
     | 'host-service-not-declared' // inject 面上的服务没人声明
+    | 'skill-not-registered' // 声明的技能名不在技能注册表/文件清单里
+    | 'skill-not-declared' // 技能注册表里有名称，但清单没声明
   /** 相关的能力 id 或注册面名称。 */
   subject: string
   detail: string
@@ -155,6 +160,8 @@ export function verifySurfaceAlignment(
     const names = exposedNamesOf(record)
     const needsTool = (record.exposedActions ?? []).length > 0 || names.includes(surface.toolName)
     const routes = routesByCapability.get(record.id) ?? []
+    const skillNames = surface.skills ?? []
+    const needsSkill = names.some((name) => skillNames.includes(name))
 
     if (record.exposed) {
       // 注册 ⊃ 清单：暴露的能力必须至少有一条注册路径。
@@ -165,7 +172,7 @@ export function verifySurfaceAlignment(
           detail: '声明暴露但没有对外名称，注册面无从承载',
         })
       }
-      if (!needsTool && routes.length === 0) {
+      if (!needsTool && routes.length === 0 && !needsSkill) {
         gaps.push({
           kind: 'unregistered-capability',
           subject: record.id,
@@ -206,6 +213,20 @@ export function verifySurfaceAlignment(
           kind: 'route-name-mismatch',
           subject: record.id,
           detail: `路由 ${route.path} 的暴露名 ${route.exposedName} 不在能力的名称集合里`,
+        })
+      }
+    }
+
+    // 技能名：若能力把某个技能名列为对外名称，该名称必须真的在技能注册面里。
+    for (const name of names) {
+      if (skillNames.includes(name)) continue
+      if (name === surface.toolName || routes.some((route) => route.exposedName === name) || name.startsWith('recency-guard.')) continue
+      // 技能能力主名称可能未带命名空间前缀：仅当能力显式依赖 skills 服务时强制按技能面核对。
+      if ((record.hostServices ?? []).includes('skills')) {
+        gaps.push({
+          kind: 'skill-not-registered',
+          subject: record.id,
+          detail: `声明的技能名「${name}」不在 SKILL_SURFACE 技能注册面中`,
         })
       }
     }
@@ -269,6 +290,17 @@ export function verifySurfaceAlignment(
       subject: surface.toolName,
       detail: '工具名被注册，但清单没声明',
     })
+  }
+
+  // 注册 ⊃ 清单：技能注册名必须被某个能力声明。
+  for (const name of surface.skills ?? []) {
+    if (!declaredNames.has(name)) {
+      gaps.push({
+        kind: 'skill-not-declared',
+        subject: name,
+        detail: '技能注册面有该名称，但清单没声明',
+      })
+    }
   }
 
   // 依赖声明 ↔ inject 面（双向）。

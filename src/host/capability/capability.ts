@@ -36,6 +36,7 @@ export type FactKind =
   | 'state' // 生命周期状态事实
   | 'graph' // 图谱节点/边事实
   | 'archive' // 归档留档事实（清单 + 搬走记录）
+  | 'knowledge' // 知识库索引/检索事实（cycle-35）
 
 /** 事实的载体类型。 */
 export type FactCarrier =
@@ -262,7 +263,18 @@ export const TOOL_SURFACE = {
    * 工具的 action 枚举。顺序即模型看到的选择顺序（status 在前：最常用）。
    * `as const` 保留字面量类型，注册处展开成数组喂给 schema。
    */
-  actions: ['status', 'history', 'recover', 'restore', 'reenable', 'backups', 'archive', 'archives', 'reload'],
+  actions: ['status', 'history', 'recover', 'restore', 'reenable', 'backups', 'archive', 'archives', 'reload', 'kb-search', 'kb-read'],
+} as const
+
+/**
+ * 运行时技能注册面（cycle-35）：`skills/*.md` 的 name 列表。
+ *
+ * 它和 `TOOL_SURFACE` / `ROUTE_SURFACE` 一样是**注册真值**：运行时加载器
+ * 只允许注册这里声明的技能名，契约测试核对文件 frontmatter、skill-surface
+ * 与能力清单三方一致；`skills` 宿主服务缺失时整个面降级为未注册。
+ */
+export const SKILL_SURFACE = {
+  names: ['recency-guard-architecture', 'recency-guard-ops'],
 } as const
 
 /** 工具 action 的字面量类型。 */

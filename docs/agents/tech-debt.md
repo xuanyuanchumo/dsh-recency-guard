@@ -1,4 +1,4 @@
-# 技术债状态表（v0.23.0）
+# 技术债状态表（v0.24.0）
 
 > 数据来源：`.cycles/tech-debt/` 七条 + v0.19 自查新增四条（TD-8 ~ TD-11）+ v0.20.1 自查新增六条（TD-12 ~ TD-17）+ v0.20.2 审计新增六条（TD-18 ~ TD-23）+ v0.20.3 审计新增八条（TD-24 ~ TD-31）+ cycle-27 审计新增四条（TD-32 ~ TD-35）+ cycle-28 审计新增五条（TD-36 ~ TD-40）+ cycle-29/30 审计新增七条（TD-41 ~ TD-47）+ cycle-31 审计新增四条（TD-48 ~ TD-51）+ cycle-32 审计新增九条（TD-52 ~ TD-60）+ cycle-33 审计新增四条（TD-61 ~ TD-64）+ cycle-34 审计新增四条（TD-65 ~ TD-68）。**本表是结论，不是需求池**：
 > 每条给出「现象 / 本轮状态 / 证据（file:line 或测试名）/ 剩余风险」。
@@ -225,3 +225,35 @@ grep -n "commitPartitionIndex\|writePartitionIndexLocked" src/host/guard/boot-or
 ```
 
 判据：命令全绿；TD-1 的 `schemaVersion` / `noteCorruption` 命中；TD-6 的加锁提交路径在 boot 编排里。
+
+## 4. cycle-35 知识库与规模门（v0.24.0）
+
+### TD-68 · 单文件行数治理 —— 部分关闭（基线精确化 + 新代码门禁）
+
+- **现象**：此前仅 16 个 >500 行文件登记基线，全仓实际有 26 个 >400 行历史文件（含
+  `graph-interaction.ts`、`panel-cards-decisions.tsx`、`guarded-rows.ts`、`observability.ts` 等），
+  且缺少自动门禁，新增代码可能继续膨胀。
+- **本轮**：新增 `scripts/check-boundaries.mjs`（新文件 >400 行失败、>300 行预警；26 个历史文件
+  精确行数只减不增基线）；由 `tests/contract/knowledge.test.ts` 与 CI/Release 执行。本轮新增的
+  `src/host/knowledge/*`、`kb-tool-actions.ts`、`tool-render-kb.ts` 均低于 400 行。
+- **剩余**：26 个历史超长文件仍待按领域拆分（TD-68 未关闭）；基线已锁定不允许增长，后续拆分
+  需同步下调或移除基线条目。
+
+### TD-69 · 知识库读取路径安全与结构字段冲突 —— 关闭（v0.24.0）
+
+- **风险**：工具参数 `file` 若拼接文件系统路径可被目录穿越；`kb-read` 结果的 `lines` / `summary`
+  与 `ToolOutcome` 保留字段同名，摊平后会静默覆盖业务数据。
+- **修法**：读取只按索引白名单键查找并拒绝 `/`、`\`、`..`、NUL、符号链接；扫描设文件数/体积/
+  总量上限；业务字段改名 `contentLines` / `docSummary` 并加 Host 层断言。测试
+  `tests/unit/knowledge.test.ts`、`tests/host/knowledge-tool.test.ts`。
+- **边界**：知识库在工具首次调用时同步构建（约 40 KB，索引有硬上限），不在启动热路径；
+  若未来知识库显著增大需改为异步分块/预构建索引。
+
+### TD-70 · 运行时技能注册与宿主服务缺席 —— 关闭（v0.24.0）
+
+- **风险**：直接读取 `ctx.skills` 会让无该服务的宿主整插件不激活；技能文件漂移或单文件损坏
+  可能影响守护。
+- **修法**：`ctx.inject` 可选子 fiber + `ctx.effect` 绑定注销；只注册 `SKILL_SURFACE` 声明名称；
+  单文件校验失败跳过并记日志；`kb:check` 与契约测试校验 `SKILL_SURFACE ↔ skills/*.md ↔ 能力清单`
+  三方一致；自检把 `skill-not-registered` / `skill-not-declared` 作为显式缺口。
+- **边界**：技能正文在注册时读取，修改技能文件后需重载插件/宿主模板；不提供运行期热重读技能。

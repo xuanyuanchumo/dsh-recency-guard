@@ -1,7 +1,7 @@
 # dsh-recency-guard 开发规范（docs/agents）
 
 > 本目录是本插件的开发者文档基座：新会话 / 新 Agent 接手时**先读这里**。
-> 版本基线 **0.23.0**（2027-01-01；DSH 0.4.0-rc.2 兼容基线、锁/守护行残留自愈与样式分域）。事实基座纪律：本文引用的路径与命令全部在仓库内真实存在。
+> 版本基线 **0.24.0**（2027-01-01；内置中文知识库、运行时专业技能与代码规模边界门）。事实基座纪律：本文引用的路径与命令全部在仓库内真实存在。
 
 ## 1. 项目一句话
 
@@ -14,7 +14,7 @@ dsh-recency-guard 是 DeepSeek Harness 的**插件崩溃恢复守护**：记录�
 | 文档 | 内容 | 何时读 |
 | --- | --- | --- |
 | [architecture.md](./architecture.md) | 两层结构（host / client）+ `shared/` 定义层；每条边界在防哪种缺陷；依赖方向与环判据 | 改目录 / 加模块前 |
-| [capabilities.md](./capabilities.md) | 25 条能力的「注册 → 生产 → 消费」清单；工具 9 action / 路由 10 条 / 面板 2 席位的注册真值；双向比对口径 | 加能力 / 改注册面 / 排查"清单与实现不一致" |
+| [capabilities.md](./capabilities.md) | 29 条能力的「注册 → 生产 → 消费」清单；工具 11 action / 路由 10 条 / 运行时技能 2 个 / 面板 2 席位的注册真值；双向比对口径 | 加能力 / 改注册面 / 排查"清单与实现不一致" |
 | [api.md](./api.md) | 对外面：工具输出契约、HTTP 路由、面板快照、乐观并发 409、配置项 | 接入 / 消费本插件时 |
 | [design.md](./design.md) | 设计决策链：模块地图、数据流、状态机、数学模型、守护行写入管线、崩溃信号演进、为什么否决某些方案 | 改核心逻辑前 |
 | [conventions.md](./conventions.md) | 工程规范：注释、验证链、测试分层、版本同步纪律、宿主服务读取纪律、YAML 写入纪律、沙箱流程 | 写任何代码前 |
@@ -23,6 +23,8 @@ dsh-recency-guard 是 DeepSeek Harness 的**插件崩溃恢复守护**：记录�
 | [ci-cd.md](./ci-cd.md) | GitHub Actions 两条流水线（CI / Release）、`NPM_TOKEN` Secret、tag 发版步骤、失败排障与回滚口径 | 发版 / 改流水线 / 排查 Actions 失败 |
 | [tech-debt.md](./tech-debt.md) | **技术债状态表**：`.cycles/tech-debt/` 原有条目 + 后续自查新增（TD-8 ~ TD-67）的「现象 / 本轮状态 / 证据 / 剩余风险」；关闭·部分关闭·保留的口径 | 每轮收口 / 评审技术债时 |
 | [../research/](../research/) | 研究文档基座（十篇）：中文思维映射、数学模型、数据结构选型、语言范式、验证体系、应用泛化、迭代计划、候选方向评审、四方向合流、参考插件研究 | 做设计决策 / 评审候选方案前 |
+| [../../kb/](../../kb/) | 随包发布的中文知识库（10 篇索引文档 + 不索引的编写规范），运行时由 `kb-search` / `kb-read` 检索阅读 | 用户/模型查概念、排障与维护流程时 |
+| [../../skills/](../../skills/) | 运行时专业技能：`recency-guard-architecture` 与 `recency-guard-ops`（宿主可选 `skills` 服务注册） | 模型需要本插件维护或运维步骤时 |
 
 ### 2.1 研究文档与实现的关系（v0.13 起）
 
@@ -46,7 +48,10 @@ npm install
 npm run build           # esbuild 双产物：dist/index.js（宿主）+ dist/client.js（客户端）
 npx tsc --noEmit        # 类型检查
 npm run lint            # tsc --noEmit --noUnusedLocals --noUnusedParameters
-npm test                # 分层统一运行器：Core 55 / Host 11 / Client 31 / Contract 12 = 109（以输出为准）
+npm run kb:build        # 扫描 kb/ 生成 kb/索引.json（确定性 JSON）
+npm run kb:check        # 知识库/技能 frontmatter、中文文件名、链接与索引同步门禁
+npm run check:boundaries # 新代码 400 行硬上限 + 历史超长文件只减不增基线
+npm test                # 分层统一运行器：Core 56 / Host 12 / Client 31 / Contract 13 = 112（以输出为准）
 npm run extract-runtime # 解出宿主运行时（Host 测试前置；0.4.0-rc.2 桌面 asar 实测 11880 文件）
 ```
 

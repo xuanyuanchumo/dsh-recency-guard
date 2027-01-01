@@ -1,4 +1,4 @@
-# 架构与功能域划分（v0.23.0）
+# 架构与功能域划分（v0.24.0）
 
 > 本文回答一件事：**`src/` 为什么这样分**。
 > 它不是目录说明书，而是「每条边界在防哪种缺陷」的论证。
@@ -49,6 +49,8 @@ src/
 │   ├── observe/                 #   观测与数学模型：指标、生存分析、控制带、预防性预警、转移矩阵、共现
 │   ├── risk/                    #   风险与归因：新近性、贝叶斯并行读数、误伤校准
 │   ├── capability/              #   能力模型与图谱（产出方；v0.20：节点带 domain 域段）
+│   ├── knowledge/               #   中文知识库与运行时技能（v0.24）：frontmatter 解析、BM25 检索、
+│   │                            #     白名单安全读取、指纹缓存服务、技能加载/注册与组合根接线
 │   └── surface/                 #   对外面：工具注册/分派/渲染、路由、状态投影、面板快照、预防性投影
 │                                #     + guard-views（cycle-21：Guard 继承链的只读投影层，视图域归 surface）
 │                                #     + route-method（cycle-32：读/写路由统一的 HTTP 方法守卫叶子模块）
@@ -85,7 +87,7 @@ adapter 收口层有真实消费方。这与 client/host 边界测试是同一�
 | [`../../dsh-plugin.json`](../../dsh-plugin.json) | 社区 manifest 生态（draft v0.15） | `facets.host.entry` / `requires.contracts` / `permissions` / `contributes`（工具、面板席位、路由） |
 
 两者**不是**替换关系：`package.json` 是安装契约，`dsh-plugin.json` 是可审计的能力与权限声明。
-版本必须同源（`0.22.0`），且 `dsh-plugin.json` 里每个字段都要能在代码里 grep 到依据——
+版本必须同源（`0.24.0`），且 `dsh-plugin.json` 里每个字段都要能在代码里 grep 到依据——
 写不出依据的字段宁可删掉，也不编。v0.20.3 起 `dsh-plugin.json` 的 `x-routes` / 工具名 /
 面板 id 由 `tests/contract/capability.test.ts` 与真实注册面逐条比对，清单漂移会直接红。
 
@@ -96,6 +98,18 @@ adapter 收口层有真实消费方。这与 client/host 边界测试是同一�
 **派生镜像**。读取端合成两者；写入端 `apply()` 只写引用、boot 在锁内补镜像。
 因此强杀不会让「刚登记的工作区」从索引里消失，旧读者仍能读镜像。
 详见 [design.md §25.2](design.md#252-分区索引每分区引用--读取合成td-6-关闭)。
+
+### 知识库与运行时技能（v0.24.0）
+
+- `host/knowledge/` 只依赖 Node 内置模块、`capability/capability.ts`（`SKILL_SURFACE`）与
+  `core/{reload-self,self-describe}.ts`；不反向被 `core/` 或 `data/` 依赖，不形成值依赖环。
+- `kb-parse → kb-search → kb-service` 与 `kb-read` 单向分层；`kb-service` 只暴露 `KbQuerySurface`
+  窄接口给 `surface/kb-tool-actions.ts`，工具分派层不直接碰文件系统。
+- `kb-skills` 校验 `skills/*.md` 文件名与 frontmatter 并只注册 `SKILL_SURFACE` 声明的技能；
+  `wire-knowledge.ts` 供 `index.ts` 的 `attachOptionalService(ctx, 'skills', ...)` 挂载。
+- `surface/tool-render-kb.ts` 与 `kb-tool-actions.ts` 独立于既有渲染/分派主体，避免主文件继续膨胀。
+- 知识库 `kb/*.md` 与技能 `skills/*.md` 随 `package.json.files` 发布；`scripts/kb-lib.mjs` 是
+  构建与门禁共享库，门禁只依赖 Node 内置模块，可在 `npm ci` 之前运行。
 
 ## 3. 每条边界在防什么（不是装饰）
 
