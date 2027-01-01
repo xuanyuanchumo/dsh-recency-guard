@@ -100,7 +100,14 @@ jobs:
           if (-not $env:NODE_AUTH_TOKEN) { Write-Error "缺少 Secret NPM_TOKEN"; exit 1 }
           $version = node -p "require('./package.json').version"
           npm view "dsh-recency-guard@$version" version --registry=https://registry.npmjs.org 2>$null
-          if ($LASTEXITCODE -eq 0) { Write-Error "dsh-recency-guard@$version 已存在于 registry，拒绝覆盖"; exit 1 }
+          if ($LASTEXITCODE -eq 0) {
+            # 重跑收尾（如上次卡在 registry 传播等待）：版本已在 registry，禁止覆盖，但允许继续后续步骤。
+            if ([int]$env:GITHUB_RUN_ATTEMPT -gt 1) {
+              Write-Output "版本 $version 已存在于 registry，且本次为重跑（attempt=$env:GITHUB_RUN_ATTEMPT），跳过 publish 继续收尾"
+              exit 0
+            }
+            Write-Error "dsh-recency-guard@$version 已存在于 registry，拒绝覆盖"
+          }
           if ($version -match '-') {
             Write-Output "预发布版本 ⇒ dist-tag=next"
             npm publish --access public --provenance --tag next --ignore-scripts
@@ -113,7 +120,9 @@ jobs:
         if: ${{ inputs.dry_run != true }}
         run: |
           $version = node -p "require('./package.json').version"
-          for ($i = 0; $i -lt 36; $i++) {
+          # npm publish 返回后 provenance 处理/传播可能需要数分钟（2027-01-01 实测 0.24.0 约 7 分 11 秒），
+          # 3 分钟窗口会误判失败；放宽到 15 分钟，并让重跑可跳过已存在的 publish 继续收尾。
+          for ($i = 0; $i -lt 180; $i++) {
             npm view "dsh-recency-guard@$version" version --registry=https://registry.npmjs.org 2>$null
             if ($LASTEXITCODE -eq 0) {
               $latest = npm view dsh-recency-guard dist-tags.latest --registry=https://registry.npmjs.org
@@ -122,7 +131,7 @@ jobs:
             }
             Start-Sleep -Seconds 5
           }
-          Write-Error "发布后 3 分钟内 registry 仍不可见：$version"
+          Write-Error "发布后 15 分钟内 registry 仍不可见：$version"
           exit 1
 
       - name: GitHub Release
