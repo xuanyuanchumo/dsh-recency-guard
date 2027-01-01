@@ -8,9 +8,9 @@
 > DeepSeek Harness 的**插件崩溃恢复守护**：记录第三方 / 实验性插件的安装与更新时序并备份配置；
 > 崩溃后的**下一次启动之前**，把最近更新的嫌疑插件挡在门外；稳定启动后，再把非首要嫌疑放回来。
 >
-> 版本基线（2027-01-01，北京时间）：**0.23.0**（DSH **0.4.0-rc.2** 兼容基线与生命周期治理）；
-> 发布由 `v0.23.0` tag 的 Release 流水线完成，`latest` / shasum 以
-> [registry](https://registry.npmjs.org/dsh-recency-guard/latest) 与 GitHub Release 为源，不手抄。
+> 版本基线（2027-01-01，北京时间）：**0.23.0** 已由 `v0.23.0` tag 的 Release 流水线发布（npm `latest` + GitHub Release）；
+> `latest` / shasum 以 [registry](https://registry.npmjs.org/dsh-recency-guard/latest) 与 GitHub Release 为源，不手抄
+> （本次发布事实见下方「版本记录」与 [`docs/agents/verification.md`](docs/agents/verification.md) §8.22）。
 > 版本四锚点（`package.json` / 本 README / `docs/agents/` / [`dsh-plugin.json`](dsh-plugin.json)）一致，
 > 派生锚点 `package-lock.json` 已同步。
 > 测试分四层，当前 **109/109 全绿**（Core 55 / Host 11 / Client 31 / Contract 12；以 `npm test` 输出为准），
@@ -61,9 +61,9 @@ dsh plugin --profile <profile名> add dsh-recency-guard
 dsh plugin --profile <profile名> add dsh-recency-guard@latest
 ```
 
-> 版本对应：本 README 描述 **0.23.0**（2027-01-01；DSH 0.4.0-rc.2 兼容基线、锁残留自愈、
-> 卸载守护行清理与样式分域拆分）。版本由 GitHub Actions 的 `v0.23.0` tag 流水线发布并带 provenance
-> （GitHub 源码 `prepare` 构建链与桌面端热更新闭环继续沿用）。
+> 版本对应：本 README 描述 **0.23.0**（2027-01-01 发布，由 GitHub Actions 的 `v0.23.0` tag
+> 流水线发布并带 provenance；DSH 0.4.0-rc.2 兼容基线、锁残留自愈、卸载守护行清理与样式分域拆分；
+> GitHub 源码 `prepare` 构建链与桌面端热更新闭环继续沿用）。
 > shasum / 日期这类「发布后才存在的事实」一律以
 > [registry](https://registry.npmjs.org/dsh-recency-guard/latest) 为源，不手抄——
 > v0.19.0 曾因手抄本地 pack 的临时 shasum 造成 README 漂移，已修。
@@ -503,7 +503,7 @@ npm run extract-runtime # Host 层测试前置（runtime/ 缺失时先解出）
 
 | 版本 | 一句话 |
 | --- | --- |
-| **0.23.0**（2027-01-01，DSH 0.4 兼容与生命周期治理） | **DSH 0.4.0-rc.2 兼容基线 + 锁/守护行残留自愈 + 样式分域**：依赖升级到 `@deepseek-ai/dsh@0.4.0-rc.2` 全家桶（cordis 4.3.0 / schemastery 3.21.0 / loader·include·group 1.3.0 / timer 1.4.0），运行时夹具与 CI/Release 默认版本同步；`extract-runtime` 修复 0.4 asar 头部偏移（少 2 字节导致全量截断），新增 `DSH_ASAR_PATH` 与越界校验；`cleanStaleLocks` 扩展识别 `.lock.takeover-<16hex>` / `.lockwrite.tmp` 并在分区索引与 apply 根目录路径自愈；卸载/升级导致清单不再声明本插件时，按「校验→原子写→回读」清理 `cordis.patch.yml` 中本插件写入的多行 `!!js` 守护行（清单不可读保守跳过）；2060 行 `styles.css` + 370 行 `styles.ts` 按领域拆为 `src/client/styles/*.css`（均 <500 行，合并顺序与原层叠等价）；测试新增锁/守护行清理回归，总数 109/109。 |
+| **0.23.0**（2027-01-01 发布，npm `latest`，shasum `f0aed0b35729bf094e3bf59322cf849b490ff73f`） | **DSH 0.4.0-rc.2 兼容基线 + 锁/守护行残留自愈 + 样式分域**：依赖升级到 `@deepseek-ai/dsh@0.4.0-rc.2` 全家桶（cordis 4.3.0 / schemastery 3.21.0 / loader·include·group 1.3.0 / timer 1.4.0），运行时夹具与 CI/Release 默认版本同步；`extract-runtime` 修复 0.4 asar 头部偏移（少 2 字节导致全量截断），新增 `DSH_ASAR_PATH` 与越界校验；`cleanStaleLocks` 扩展识别 `.lock.takeover-<16hex>` / `.lockwrite.tmp` 并在分区索引与 apply 根目录路径自愈；卸载/升级导致清单不再声明本插件时，按「校验→原子写→回读」清理 `cordis.patch.yml` 中本插件写入的多行 `!!js` 守护行（清单不可读保守跳过）；2060 行 `styles.css` + 370 行 `styles.ts` 按领域拆为 `src/client/styles/*.css`（均 <500 行，合并顺序与原层叠等价）；测试新增锁/守护行清理回归，总数 109/109。 |
 | **0.22.0**（2026-12-26 发布，npm `latest`） | **DSH 桌面端 GitHub 安装与热更新闭环**：`package.json` 新增 `prepare`（静默执行 `node scripts/build.mjs --quiet`，在 pnpm Git 安装期用 esbuild 现场构建 `dist/`，修复源码提交无产物导致 `ModuleNotFoundError`）；构建脚本 cwd 无关、暂存目录必清理、缺 esbuild 有可操作提示；README/update-guide 补全钉 commit 的 `github:` 安装、`allowBuilds` 授权（含新 commit 需重新批准）、`updateBundle`/重装 + HMR 热替换与回滚边界；`status.reload`/面板新增 `installMode`（workspace/packaged/unknown）与 packaged 升级提示；DSH 宿主版本继续保持开放上界。新增契约与单测，总数 108/108。 |
 | **0.21.0**（2026-12-26 发布，npm `latest`） | **生命周期、性能与存储健壮性治理**：自动恢复定时器纳入调度器并在 shutdown/dispose 取消（杜绝拆卸后写状态）；隐藏标签页真正停止排程、恢复可见立即续接轮询；`stabilityScore` 衰减改为 10 分钟时效窗口（恢复后不再永久告警）；本地包指纹递归扫描 `dist/lib` 嵌套 chunk；journal 半行崩溃尾部自动补换行避免吞掉下一条事件；`snapshot.json` 损坏事实进入快照与诊断卡；读路由非 GET 返回 405 + `allow: GET`（方法守卫抽为 `route-method.ts`，`routes.ts` 复杂度 92）；`store.ts` 按契约/备份/包指纹拆分为 666 行、复杂度 136→42。 |
 | **0.20.4**（2026-12-16 发布） | **数学模型读数的诚实性与数值正确性**：休哈特控制带补上越界 `upperBreaches`，「过程受控」只在双侧都不越界时成立（变稀不再被写成「均在带内」）；马尔可夫平稳分布的幂法改用精确转移矩阵 `counts/total`（旧实现乘四位小数取整概率，三分链行和 0.9999 → 平稳分布和 0.9941 且伪「未收敛」）；加载耗时 EWMA 低于 LCL 时如实报「低于下控制限（变快，非风险）」；CI/Release 官方 Action 升到 v7（Node 24，0 弃用注解）。新增 10 条回归断言。 |

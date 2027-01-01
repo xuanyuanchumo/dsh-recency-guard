@@ -8,7 +8,7 @@
 `docs/agents/design.md` 的各版本章节里；自 0.20.0 起统一收拢到本文件，
 避免「三处版本叙述各说各话」。
 
-## [0.23.0] - 2027-01-01（DSH 0.4.0-rc.2 兼容基线与生命周期治理）
+## [0.23.0] - 2027-01-01（已发布；npm `latest`，shasum `f0aed0b35729bf094e3bf59322cf849b490ff73f`）
 
 本轮主题：**DSH 0.4.0-rc.2 兼容基线、锁与守护行残留自愈、样式按领域拆分**（治理 cycle-34）。
 继续不设 DSH 宿主版本上界（`engines.dsh >=0.2.1-rc.5`、`dsh-plugin.json.x-host-compat.policy=open-ended`）。
