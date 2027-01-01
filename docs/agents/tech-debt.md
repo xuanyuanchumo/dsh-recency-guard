@@ -257,3 +257,14 @@ grep -n "commitPartitionIndex\|writePartitionIndexLocked" src/host/guard/boot-or
   单文件校验失败跳过并记日志；`kb:check` 与契约测试校验 `SKILL_SURFACE ↔ skills/*.md ↔ 能力清单`
   三方一致；自检把 `skill-not-registered` / `skill-not-declared` 作为显式缺口。
 - **边界**：技能正文在注册时读取，修改技能文件后需重载插件/宿主模板；不提供运行期热重读技能。
+
+### TD-71 · Release 等待 npm 传播窗口过短与重跑覆盖保护冲突 —— 关闭（v0.24.0 发布期）
+
+- **现象**：2027-01-01 发布 v0.24.0 时 `npm publish --provenance` 返回成功后，npm 处理/传播耗时约
+  7 分 11 秒（12:03:21 返回 → 12:10:30 registry 可见），原「等 registry 可见」窗口 36×5s=3 分钟
+  误判失败，导致后续 GitHub Release/artifact 步骤未执行；且发布步骤遇到「版本已存在」直接失败，
+  无法通过重跑收尾。
+- **修法**：`.github/workflows/release.yml` 等待窗口延到 180×5s=15 分钟；发布步骤在
+  `GITHUB_RUN_ATTEMPT > 1` 且版本已存在时跳过 publish 继续收尾（首次运行仍拒绝覆盖）。
+- **本轮补救**：v0.24.0 已实际发布到 npm（`latest=0.24.0`），并手工以同源 npm 打包产物创建
+  GitHub Release v0.24.0 与附件；该 workflow 修复进入 main 后随下一次发布生效。

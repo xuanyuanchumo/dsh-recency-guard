@@ -1,6 +1,6 @@
 {
   "currentPhase": "maintain",
-  "currentCycle": "cycle-34",
+  "currentCycle": "cycle-35",
   "phaseHistory": [
     {
       "phase": "plan",
@@ -222,6 +222,6 @@
   ],
   "nodeStatus": {},
   "createdAt": "2026-11-04T00:53:33.522Z",
-  "updatedAt": "2027-01-01T08:00:00.000Z",
-  "note": "cycle-34 governance v0.23.0: DSH 0.4.0-rc.2 compatibility, lock/guarded-row hygiene, domain splits"
+  "updatedAt": "2027-01-01T12:20:00.000Z",
+  "note": "cycle-35 governance v0.24.0: embedded Chinese knowledge base, runtime skills, code boundary gate; npm/GitHub install verified"
 }

@@ -8,7 +8,7 @@
 > DeepSeek Harness 的**插件崩溃恢复守护**：记录第三方 / 实验性插件的安装与更新时序并备份配置；
 > 崩溃后的**下一次启动之前**，把最近更新的嫌疑插件挡在门外；稳定启动后，再把非首要嫌疑放回来。
 >
-> 版本基线（2027-01-01，北京时间）：**0.24.0** 由 `v0.24.0` tag 的 Release 流水线发布（npm `latest` + GitHub Release）；
+> 版本基线（2027-01-01，北京时间）：**0.24.0** 的 npm `latest` 由 `v0.24.0` tag 的 Release 流水线发布并带 provenance；GitHub Release `v0.24.0` 附同源 tarball（发布流水线因 npm registry 传播耗时超时后补建，见 TD-71 与 §8.23）；
 > `latest` / shasum 以 [registry](https://registry.npmjs.org/dsh-recency-guard/latest) 与 GitHub Release 为源，不手抄
 > （本次发布事实见下方「版本记录」与 [`docs/agents/verification.md`](docs/agents/verification.md) §8.23）。
 > 版本四锚点（`package.json` / 本 README / `docs/agents/` / [`dsh-plugin.json`](dsh-plugin.json)）一致，
@@ -61,9 +61,9 @@ dsh plugin --profile <profile名> add dsh-recency-guard
 dsh plugin --profile <profile名> add dsh-recency-guard@latest
 ```
 
-> 版本对应：本 README 描述 **0.24.0**（2027-01-01 发布，由 GitHub Actions 的 `v0.24.0` tag
-> 流水线发布并带 provenance；内置中文知识库与运行时专业技能、知识库安全读取、代码规模边界门；
-> DSH 0.4.0-rc.2 兼容基线与热更新闭环继续沿用）。
+> 版本对应：本 README 描述 **0.24.0**（2027-01-01 发布，npm 由 GitHub Actions 的 `v0.24.0` tag
+> 流水线发布并带 provenance，GitHub Release 附同源 tarball；内置中文知识库与运行时专业技能、
+> 知识库安全读取、代码规模边界门；DSH 0.4.0-rc.2 兼容基线与热更新闭环继续沿用）。
 > shasum / 日期这类「发布后才存在的事实」一律以
 > [registry](https://registry.npmjs.org/dsh-recency-guard/latest) 为源，不手抄——
 > v0.19.0 曾因手抄本地 pack 的临时 shasum 造成 README 漂移，已修。

@@ -14,10 +14,12 @@
 ## 1. 静态与单元层（每次改动必跑）
 
 ```bash
-npm run build          # esbuild 双产物：dist/index.js + dist/client.js
-npx tsc --noEmit       # 类型
-npm run lint           # 类型 + 未使用符号
-npm test               # 分层运行器：Core 53 / Host 11 / Client 31 / Contract 11 = 106（以输出为准）
+npm run build            # esbuild 双产物：dist/index.js + dist/client.js
+npx tsc --noEmit         # 类型
+npm run lint             # 类型 + 未使用符号
+npm run kb:check         # 知识库/技能 frontmatter、链接、SKILL_SURFACE 与索引同步
+npm run check:boundaries # 新代码 400 行硬上限 + 历史超长文件只减不增基线
+npm test                 # 分层运行器：Core 56 / Host 12 / Client 31 / Contract 13 = 112（以输出为准）
 ```
 
 判据：**四条全零错误**。分批跑会掩盖相互影响，必须顺序跑完。
@@ -841,3 +843,19 @@ curl -s -o /dev/null -w "%{http_code}" http://127.0.0.1:55312/recency-guard/api/
 | npm 发布事实 | `latest=0.23.0`；`dist.shasum=f0aed0b35729bf094e3bf59322cf849b490ff73f`；`dist.integrity=sha512-kpyQ3mGBFMVoxMdciRCMmD4Cg2/6ZuxqnZeAowXSSYvw53EK+ubEw0TNNgpGNwMTJvr7kmGYZXHUUNXQGl+p2g==`；`dist.fileCount=13`；`dist.unpackedSize=1,369,580`；GitHub Release `v0.23.0`（`2027-01-01T08:10:05Z`）附 `dsh-recency-guard-0.23.0.tgz`（378,662 B，sha256 `e3f3d8be41272b5d4a268bed0f659cbce7e11f6a6bd867c183d6a45e301518e5`） | ✅ |
 | 从 npm 安装真机（`sb-rg-c34npm`） | 全新隔离 `DSH_HOME` + 干净模板 `dsh plugin add dsh-recency-guard@0.23.0` exit 0（pnpm 3.2s）；端口 3136 启动（宿主 0.4.0-rc.2），stdout 仅 token 行、stderr 仅 crashpad；Cookie 换取后 `/api/snapshot` 200：`pluginVersion=0.23.0`、`hostVersion=0.4.0-rc.2`、`stage=monitoring`、`installMode=packaged`、`capability=25/14`、`gaps=[]`、`journalMalformed=0`、`snapshotMs=5`、`buildFreshness={stale:null,revision:"38bd92fd7b21e9be",builtAt:"2027-01-01T08:05:34.179Z",builtVersion:"0.23.0"}` | ✅ 发布物真机闭环 |
 | 沙箱清理（8.21+8.22） | 3134/3135/3136 全部无监听（`listener=0`）；Junction 先单独解除再删除临时 `DSH_HOME`（`.tmp/c34-dsh-home`、`c34-dsh-home-gh`、`c34-dsh-home-npm`，`temp homes left=0`），仓库 `src/index.ts`/`src/client/styles.ts`/`package.json` 完整；证据 JSON/日志保留在 `.tmp/c34-*`（gitignored）；桌面 3081 及桌面 profile 全程未改动、未强杀/未重启 | ✅ 无残留进程/沙箱 |
+
+#### 8.23 cycle-35 知识库、运行时技能与 0.24.0 发布闭环（2027-01-01）
+
+| 项 | 观测 | 结论 |
+| --- | --- | --- |
+| 静态验证（最终物） | `npm run build` 成功（`dist/index.js` 445.3kb，client 357.7kb）；`npx tsc --noEmit` / `npm run lint` 0 错误；`npm run kb:check` → `PASS 知识库 10 篇索引文档 · 技能 2 个 · 索引已同步`；`npm run check:boundaries` → 147 源文件 / 历史基线 26 个 / 预警 17 / 失败 0；`npm test` **112/112**（Core 56 / Host 12 / Client 31 / Contract 13）；`node scripts/release-check.mjs --require-dist` ALL PASS | ✅ |
+| 隔离沙箱 link + 热重载（`sb-rg-c35`，端口 3137） | 隔离 `DSH_HOME=.tmp/c35-dsh-home`，shipped 模板后 `dsh plugin --profile sb-rg-c35 add link:D:/Projects/TraeProjects/dsh-recency-guard` exit 0（0.24.0）；启动 stdout 仅 token 行、stderr 仅一条 crashpad；未鉴权 `/api/snapshot` **401**，带 Cookie 5 条 GET（snapshot/graph/isolation/lifecycle/archives）全 **200**；快照 `plugin=0.24.0`、`host=0.4.0-rc.2`、`stage=monitoring`、`capability=29/17`、`connected=29`、`gaps=[]`、`reload={stale:false,revision:"7c66d0dcdab9bdaf",installMode:"workspace",hmr:{available:true,reason:"ok"}}`、`snapshotMs=0–4`；`POST /api/action/reload` 返回 `scheduled` 后 `reload.stale=false`，技能实际注册名经由 `noteRegistered` 回写自检使 `gaps=[]` | ✅ 0.4 宿主 HMR + 技能注册闭环 |
+| 沙箱发现并修复的问题 | 首轮快照 `gaps` 报 2 条 `undeclared-registration`（`recency-guard-architecture` / `recency-guard-ops`）：`actuallyRegistered` 只登记工具与路由，未登记实际注册成功的技能名；修为 `registerRuntimeSkills` 返回 `registeredNames`，`attachRuntimeSkills` 回调 `guard.noteRegistered(name)`，重载后 `gaps=[]`；另补单测断言 | ✅ 真机发现、代码闭环 |
+| 真实浏览器渲染（内置浏览器） | 打开沙箱 Web UI 点击侧栏「插件守护」：完整渲染生命周期/指标/能力清单 29 项/17 暴露/29 连通/57 边/「没有发现能力缺口」/诊断 `0.24.0 / 0.4.0-rc.2 / 产物与源码一致`；`style#dsh-recency-guard-styles` 44390 字符、`graph-styles` 6708 字符；`body.scrollWidth=1280=innerWidth`（无横向溢出）；`dev.logs(warn/error)=[]`；临时标签与 3137 监听已关闭/停止 | ✅ 样式与面板回归通过 |
+| PR / CI / 合并（PR #1，main） | 分支 `feature/cycle-35-knowledge-base` 提交 `958eedf`，PR #1 base main；PR CI run `53134968747`：`verify (node 22)` pass 2m44s、`verify (node 24)` pass 1m36s；合并提交 `16d29458c1a8a928281de8b46f929073e88d677f`；main CI run `53135268364`：verify 22/24 + package(main) 全部 success（含知识库/技能门禁与代码规模边界门） | ✅ |
+| Release run `53135599909`（v0.24.0） | tag `v0.24.0` 对象 `fc1e6103ce19de819e65564492b727eeb3110412` → commit `16d29458…`；build/kb:check/check:boundaries/runtime/全量测试/一致性门/打包/`npm publish --provenance` 全部执行成功（publish 于 12:03:21 返回 `+ dsh-recency-guard@0.24.0`）；「等 registry 可见」3 分钟窗口在 12:06:34 误判失败，后续 GitHub Release/上传 artifact 步骤被跳过；npm 传播实际耗时约 **7 分 11 秒**（`time["0.24.0"]=2027-01-01T12:10:30.530Z`） | ⚠️ 已定位为 TD-71，发布 workflow 已修为 15 分钟窗口 + 重跑可跳过已存在 publish |
+| npm 发布事实与 GitHub Release 补救 | `latest=0.24.0`；`dist.shasum=95d6a9b084df1b2aaba34dca8fa373e8c671221d`；`dist.integrity=sha512-XNOWumvHYenB2BsUMJ0T/gbsowzd3jumJbutSCPJFZT+EXxiwk9TAZbIh9g9PrUBBb+C7xEJcWyhOkl8dBkUvw==`；`fileCount=27`；`unpackedSize=1,487,892`；`npm pack` 0.24.0 产物 420,735 B、sha256 `4c86d7f38d6c5a1e8bb7f734dd3355fca895cdf2fd8295440aee15d96c5221a5`；已用同源 notes 创建 GitHub Release `v0.24.0`（`publishedAt=2027-01-01T12:11:11Z`）并上传 `dsh-recency-guard-0.24.0.tgz`（asset id `983561043`，`digest=sha256:4c86d7…`） | ✅ npm latest + GitHub Release 均就位 |
+| 从 npm 安装真机（`sb-rg-c35npm2`，端口 3138） | 隔离 `DSH_HOME` + 干净模板；因本机用户 `.npmrc` 默认 `registry.npmmirror.com` 尚未同步 0.24.0（mirror `latest=0.23.0`）且 npmjs tarball 边缘缓存短暂 404，沙箱 profile `.npmrc` 指向 `https://registry.npmjs.org/` 并待 CDN 200 后 `dsh plugin --profile sb-rg-c35npm2 add dsh-recency-guard@0.24.0` exit 0（pnpm 2.2s，bundles 含插件）；启动后读鉴权 **401**；Cookie 快照 200：`plugin=0.24.0`、`host=0.4.0-rc.2`、`stage=monitoring`、`capability=29/17`、`connected=29`、`gaps=[]`、`reload={stale:null,revision:"e15ac9d474074661",installMode:"packaged",hmr.available:true}`、`corrupt=false`、`journalMalformed=0`、`snapshotMs=3` | ✅ 发布物真机闭环（含镜像滞后与 CDN 缓存边界记录） |
+| 真机 GitHub codeload 安装（`sb-rg-c35gh`，commit `16d2945…`，端口 3139） | 干净模板执行 `dsh plugin add github:xuanyuanchumo/dsh-recency-guard#16d29458c1a8a928281de8b46f929073e88d677f`：首轮按预期 `ERR_PNPM_GIT_DEP_PREPARE_NOT_ALLOWED`，精确键 `dsh-recency-guard@https://codeload.github.com/xuanyuanchumo/dsh-recency-guard/tar.gz/16d29458c1a8a928281de8b46f929073e88d677f`；写入 profile `pnpm-workspace.yaml` 的 `allowBuilds: true` 后重试 exit 0（pnpm 11.28.5，29.5s）；临时检出 `npm install` 98 包（10s，0 vulnerabilities）→ `prepare` → `node scripts/build.mjs --quiet`；安装目录含 `assets/bin/dist/kb/locale/skills` 与 manifests、无 `src/`/`scripts/`；启动快照 200：`plugin=0.24.0`、`host=0.4.0-rc.2`、`capability=29/17`、`gaps=[]`、`installMode=packaged`、`reload.stale=null`、`corrupt=false`、`journalMalformed=0`、`snapshotMs=6`；`POST /api/action/reload` ⇒ `refused`（打包副本无 src，需重装/桌面 HMR 升级） | ✅ 用户报错路径复现并闭环；`allowBuilds` 为 pnpm 11 必要授权闸门 |
+| 沙箱清理 | 3137/3138/3139 全部无监听；先移除临时 `DSH_HOME` 内 ReparsePoint/Junction 再删 `.tmp/c35-dsh-home-npm`、`.tmp/c35-dsh-home-npm2`、`.tmp/c35-dsh-home-gh`（均 removed=True），`.tmp/c35-dsh-home` 已于前步移除；仓库 `src/index.ts`、`kb/快速入门.md`、`skills/recency-guard-ops.md` 完好；证据日志/JSON 保留在 `.tmp/c35-*`（gitignored） | ✅ 无残留进程/临时目录 |
+| 桌面真机（只读） | 桌面宿主监听 3081 仍为 PID 61908（未由本轮命令停止/重启/改 profile）；只读查看 `desktop/node_modules/dsh-recency-guard/package.json.version=0.24.0`（桌面侧既有/外部更新状态）；本轮未直接改动 `C:\Users\86156\.dsh\profiles\desktop` | ✅ 只读边界守住 |

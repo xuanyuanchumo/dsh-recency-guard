@@ -10,7 +10,7 @@
 | 文件 | 触发 | 做什么 | 不做什么 |
 | --- | --- | --- | --- |
 | [`.github/workflows/ci.yml`](../../.github/workflows/ci.yml) | push `main`、PR、手动 | Node 22/24 双矩阵：`npm ci` → `lint` → `build` → `kb:check` → `check:boundaries` → `test`（112）→ `release-check` → 打包冒烟；`main` 上再产出一份可安装 tarball artifact（保留 30 天） | 不发布、不改版本、不建 Release |
-| [`.github/workflows/release.yml`](../../.github/workflows/release.yml) | push `v*` tag、手动（默认 dry-run） | 同一套门（含 `kb:check` 与 `check:boundaries`）+ `tag == package.version` 校验 → `npm publish --provenance` → 轮询 registry → 建 GitHub Release 并附 tarball | 不在 `main` 上自动发版；不覆盖已存在版本 |
+| [`.github/workflows/release.yml`](../../.github/workflows/release.yml) | push `v*` tag、手动（默认 dry-run） | 同一套门（含 `kb:check` 与 `check:boundaries`）+ `tag == package.version` 校验 → `npm publish --provenance` → 轮询 registry（最长 15 分钟）→ 建 GitHub Release 并附 tarball | 不在 `main` 上自动发版；首次运行不覆盖已存在版本（失败重跑 `run_attempt>1` 可在版本已存在时跳过 publish 继续收尾） |
 
 为什么只在 `windows-latest` 跑：README 明确写的是「Windows 真机实测，Linux / macOS 未验证」。
 用 ubuntu 跑绿会制造一个项目自己不敢承诺的平台结论；Node 22 对齐开发机、24 对齐宿主运行时（`v24.22.3`）。
