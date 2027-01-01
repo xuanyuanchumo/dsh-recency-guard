@@ -1,4 +1,4 @@
-# 架构与设计（dsh-recency-guard v0.22.0）
+# 架构与设计（dsh-recency-guard v0.23.0）
 
 > 版本说明：§0 记 v0.13 的三条设计纪律；§1–§15 是 0.7–0.12.1 的决策链与实测记录，
 > **原文保留**（标题里的历史版本号是事件编号，不是当前版本）。v0.14 / v0.15 的变更以
@@ -1638,8 +1638,76 @@ DSH 桌面端「从 Git 仓库安装」与 CLI `dsh plugin add github:...#<sha>`
 - 继续不设 DSH 宿主版本上界：`engines.dsh = ">=0.2.1-rc.5"`、6 个 `@deepseek-ai/dsh-*` peer
   无 `<`/`||`，`dsh-plugin.json.compat.hosts` 与 `x-host-compat.floor` 同源；`release-check` 与
   `tests/contract/github-install.test.ts` 双向钉住。
-- `prepare` 只运行本仓库 `scripts/build.mjs`（esbuild 打包本地 `src/` 与 `styles.css`，无网络、
+- `prepare` 只运行本仓库 `scripts/build.mjs`（esbuild 打包本地 `src/` 与 `src/client/styles/*.css` 分域样式，无网络、
   无宿主私有 API、不依赖 monorepo）；真正执行安装期脚本的授权由 pnpm `allowBuilds` 与 DSH 插件
   管理器/用户显式批准，插件不在运行时自行授权或自更新。
 - 实测边界：GitHub 安装用 pnpm 的 `npm install` 在临时检出安装全部 devDependencies（98 包，
   沙箱约 42s）后运行 `prepare`；这是“源码自包含构建”的代价，换来不把 `dist/` 入库且构建可复现。
+
+---
+
+## 28. v0.23.0：DSH 0.4.0-rc.2 兼容、残留自愈与样式分域（cycle-34）
+
+本轮以「不设宿主上界 + 真机残留闭环 + 领域拆分」为主线，不改守护决策模型与对外 API 契约。
+
+### 28.1 DSH 0.4.0-rc.2 兼容基线
+
+- 官方 KB 的 0.4 升级指南（`extra/upgrade-guide/v0.4.0-alpha.1`）列出的破坏性变更集中在
+  Cordis service key 标点、`ctx.on/once` 第三参数 boolean、`agent/request-error` →
+  `agent/request-finish` 与若干 agent/job/workspace API 移除；grep 核对本仓库无命中，
+  `inject` 仅使用 `tools` / `pluginManager` / `profileContext` / `configEditor` / `slots` / `locale`
+  等稳定键。实际 0.4.0-rc.2 运行时以桌面 `app.asar` 解出的 `runtime/` 为准，不靠二手笔记。
+- 依赖升级：`@deepseek-ai/dsh-atomic-write` 与 26 个 `@deepseek-ai/dsh-*` devDependencies
+  统一到 `0.4.0-rc.2`；配套 `@deepseek-ai/cordis@4.3.0`、`cordis-plugin-{loader,include,group}@1.3.0`、
+  `cordis-plugin-timer@1.4.0`、`@deepseek-ai/schemastery@3.21.0`；新增显式 devDep
+  `@deepseek-ai/cordis-plugin-group` 解决旧 lock 中 group 1.2.0 与 cordis 4.3 peer 冲突。
+- 宿主开放上界不变：`engines.dsh = ">=0.2.1-rc.5"`，`dsh-plugin.json.compat.hosts` 同源，
+  `x-host-compat.policy = "open-ended"`，`verified` 增补 `0.4.0-rc.2`；
+  `package.json.dsh.compatibility.dshReleases` 增补 `"0.4.0-rc.2+": "compatible"`。
+- 运行时夹具脚本 `scripts/extract-runtime.mjs` 修复 0.4 asar 头部偏移：数据起点应为
+  `8 + readUInt32LE(4)`（旧 `16 + headerSize` 少 2 字节，会把解出文件全部截坏）；脚本改为
+  `import.meta.url` 定位仓库根、支持 `DSH_ASAR_PATH`、全量重建、校验越界与 manifest 解析、
+  不再 `catch {}` 吞错。真实桌面 asar 实测输出 11880 文件。
+
+### 28.2 锁与守护行残留自愈（真机现场）
+
+- 现场证据：桌面 profile `.recency-guard/` 根目录遗留 `partitions.json.lock`（死 PID）与
+  `.lock.takeover-<hash>`，`cordis.patch.yml` 仍留 19 条旧守护表达式。前者使每次分区索引
+  写入等待锁超时后降级；后者让卸载/重装回滚后的 profile 继续被旧决策拦截。
+- 锁卫生（TD-65）：`cleanStaleLocks` 统一识别 `.lock`、`.lock.takeover-<16hex>`、
+  `.lockwrite.tmp`；5s 最小年龄防竞态，空/非法/死 PID 清理、活 PID 保留；分区索引写入
+  加锁前与 `apply()` 根目录路径同步自愈。安全权衡：只能证明「非活进程持有」才删，
+  读失败/非普通文件/无关文件一律保留。
+- 守护行清理（TD-66）：`stripGuardedRowsFromText` 以顶层 `- ` 序列块为粒度（适配桌面 YAML
+  序列化器折叠出的多行 `!!js` 字符串），只删「`disabled:` 为 `!!js` 且表达式含
+  `POINTER_RELATIVE_PATH`」的块；`removeGuardedRows` 先经 patch 校验器再原子写并回读复核，
+  失败回滚；`cleanupGuardedRowsIfUninstalled` 仅当 profile `package.json` 的 `dependencies`
+  与 `dsh.profile.bundles` **都不含**本插件时才执行，清单缺失/损坏保守跳过。
+  `LifecycleActions.shutdown()` 在 HMR 重载/卸载/升级卸载旧实例时调用并写入步骤留痕。
+- 边界：离线手工修改 profile 且宿主未启动时不会触发清理（需下次启动或人工/CLI 处理）；
+  已存在但语义仍兼容的旧格式守护行不在启动时主动重写，避免误改用户 profile 的 YAML 风格。
+
+### 28.3 样式按领域拆分（TD-67）
+
+- `styles.css` 2060 行按内容分域拆为 `base / controls / cards / details / graph / recovery / insights`，
+  原 `styles.ts` 内 370 行 `GRAPH_CSS` 模板抽出为 `graph-overlay.css`；单文件 67–453 行，
+  均低于 500 行。每份 CSS 配同名 `.d.css.ts`，`styles.ts` 只负责按原层叠顺序拼接
+  `PANEL_CSS` 与 `GRAPH_CSS`，注入 id、幂等与 effect 清理语义不变。
+- 拆分时用逐字符比对确认主 CSS 与增量样式在规范化换行后与拆分前完全一致；
+  静态样式契约测试新增 `tests/client/css-source.ts` 共享层叠顺序，`ruleBody` 改取最后生效
+  规则（卡头覆盖样式仍在层叠末端），并修正标题断行断言只约束标题规则本身。
+
+### 28.4 纯函数/数据模块按职责拆分
+
+按「数值内核 / 聚合读数 / 对外读数」「数据清单 / 图构造与契约校验」「同源构造器 / 格式化器」
+的领域边界继续拆分，同时用 re-export 保持既有 import 路径不变、值依赖图保持无环：
+
+| 原文件（行数） | 拆分后 | 行数 |
+| --- | --- | --- |
+| `host/risk/risk-bayes.ts`（797） | `beta-distribution.ts` / `bayes-calibration.ts` / `risk-bayes.ts` | 304 / 175 / 373 |
+| `host/capability/capability-specs.ts`（760） | `capability-specs-data.ts` / `capability-specs.ts` | 466 / 308 |
+| `host/surface/tool-render.ts`（820） | `tool-render-core.ts` / `tool-status-format.ts` / `tool-render-formatters.ts` + 31 行兼容 barrel | 320 / 223 / 298 / 31 |
+
+剩余集成型大文件（`GuardGraph.tsx` 1315、`GuardPanel.tsx` 869、`observability.ts` 841 等）登记
+TD-68（部分关闭）：它们以长组件/状态编排为主，拆分需配套浏览器回归，本轮不在缺少真机视觉
+验证预算时强行切分，以免引入行为回归。

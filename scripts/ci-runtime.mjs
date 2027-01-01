@@ -34,7 +34,7 @@
  *
  * ## 用法
  *
- *   node scripts/ci-runtime.mjs                 # 默认 0.3.0-rc.2
+ *   node scripts/ci-runtime.mjs                 # 默认 0.4.0-rc.2
  *   DSH_RUNTIME_VERSION=0.2.2-rc.1 node scripts/ci-runtime.mjs
  *
  * 已存在且版本一致的 `runtime/dsh` 会直接复用（本机零副作用）。
@@ -46,7 +46,7 @@ import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..')
-const wanted = process.env.DSH_RUNTIME_VERSION ?? '0.3.0-rc.2'
+const wanted = process.env.DSH_RUNTIME_VERSION ?? '0.4.0-rc.2'
 const runtimeDir = join(repoRoot, 'runtime')
 const hostDir = join(runtimeDir, 'dsh')
 const manifestPath = join(hostDir, 'package.json')
@@ -106,13 +106,13 @@ if (!host || host.version !== wanted) {
 const deps = host.dependencies ?? {}
 const spec = (name, fallback) => `${name}@${deps[name] ?? fallback}`
 const packages = [
-  spec('@deepseek-ai/cordis', '^4.2.0'),
-  spec('@deepseek-ai/cordis-plugin-loader', '^1.2.0'),
-  spec('@deepseek-ai/cordis-plugin-include', '^1.2.0'),
-  spec('@deepseek-ai/cordis-plugin-timer', '^1.3.0'),
-  '@deepseek-ai/cordis-plugin-group',
+  spec('@deepseek-ai/cordis', '^4.3.0'),
+  spec('@deepseek-ai/cordis-plugin-loader', '^1.3.0'),
+  spec('@deepseek-ai/cordis-plugin-include', '^1.3.0'),
+  spec('@deepseek-ai/cordis-plugin-timer', '^1.4.0'),
+  spec('@deepseek-ai/cordis-plugin-group', '^1.3.0'),
   `@deepseek-ai/dsh-app-boot@${wanted}`,
-  spec('@deepseek-ai/schemastery', '^3.20.0'),
+  spec('@deepseek-ai/schemastery', '^3.21.0'),
   '@deepseek-ai/cosmokit',
 ]
 

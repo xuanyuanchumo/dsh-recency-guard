@@ -459,6 +459,12 @@ function main() {
     const releases = Object.keys(compatibility?.dshReleases ?? {})
     check('every dshReleases entry is a lower-bound floor', releases.length > 0 && releases.every((key) => key.endsWith('+')), releases)
     check('dshReleases keeps the engines floor', releases.some((key) => key.startsWith('0.2.1-rc.5')), releases)
+    check('dshReleases records the DSH 0.4.0-rc.2 compatibility floor', compatibility?.dshReleases?.['0.4.0-rc.2+'] === 'compatible', compatibility?.dshReleases)
+    const communityManifest = JSON.parse(readFileSync(join(process.cwd(), 'dsh-plugin.json'), 'utf8')) as {
+      'x-host-compat'?: { verified?: unknown }
+    }
+    const verified = communityManifest['x-host-compat']?.verified
+    check('x-host-compat.verified includes the tested DSH 0.4.0-rc.2 host', Array.isArray(verified) && verified.includes('0.4.0-rc.2'), verified)
   }
 
   // ── v0.12 「测试代际 ≠ 装机代际」反漂移门 ──

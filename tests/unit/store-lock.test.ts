@@ -11,10 +11,11 @@
  *    活锁与「刚创建」的锁一律保留（避免抢掉正在持有的写者）。
  * 2. `Store.updateState` 在锁超时后清理并重试一次 —— 陈旧锁不再致命。
  */
-import { mkdtempSync, rmSync, writeFileSync, utimesSync, existsSync } from 'node:fs'
+import { mkdtempSync, rmSync, writeFileSync, utimesSync, existsSync, mkdirSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Store, cleanStaleLocks, isLockTimeout } from '../../src/host/data/store.ts'
+import { writePartitionIndexLocked } from '../../src/host/core/isolation.ts'
 
 let failures = 0
 function check(name: string, cond: boolean, detail?: unknown) {
@@ -55,6 +56,31 @@ async function main() {
       writeFileSync(deadLock, '999999\n')
       ageFile(deadLock, 3600)
 
+      // 5) takeover claim（0 字节/死 PID + 陈旧）⇒ 清理；活 PID/新建 ⇒ 保留
+      const deadClaim = join(dir, 'partitions.json.lock.takeover-0c48a16909886c70')
+      writeFileSync(deadClaim, '')
+      ageFile(deadClaim, 3600)
+      const liveClaim = join(dir, 'live.json.lock.takeover-1111111111111111')
+      writeFileSync(liveClaim, `${process.pid}\n`)
+      ageFile(liveClaim, 3600)
+      const freshClaim = join(dir, 'fresh.json.lock.takeover-2222222222222222')
+      writeFileSync(freshClaim, '')
+      const deadPidClaim = join(dir, 'deadpid.json.lock.takeover-3333333333333333')
+      writeFileSync(deadPidClaim, '999999\n')
+      ageFile(deadPidClaim, 3600)
+
+      // 6) lockwrite.tmp：陈旧孤儿清理，新建保留
+      const oldTmp = join(dir, 'partitions.json.123.456.lockwrite.tmp')
+      writeFileSync(oldTmp, '{}')
+      ageFile(oldTmp, 3600)
+      const freshTmp = join(dir, 'partitions.json.123.789.lockwrite.tmp')
+      writeFileSync(freshTmp, '{}')
+
+      // 7) 无关文件绝不碰
+      const other = join(dir, 'readme.txt')
+      writeFileSync(other, 'keep me')
+      ageFile(other, 3600)
+
       const report = cleanStaleLocks(dir)
       check('empty stale lock is removed', report.removed.includes('state.json.lock'), report)
       check('live-PID lock is kept', report.kept.includes('decision.json.lock'), report)
@@ -62,9 +88,41 @@ async function main() {
       check('dead-PID lock is removed', report.removed.includes('dead.json.lock'), report)
       check('the stale lock file is gone from disk', !existsSync(emptyOld))
       check('the live lock file stays on disk', existsSync(liveLock))
-      check('non-lock files are untouched', !report.removed.some((n) => !n.endsWith('.lock')), report)
+      check('stale 0-byte takeover claim is removed', report.removed.includes('partitions.json.lock.takeover-0c48a16909886c70') && !existsSync(deadClaim), report)
+      check('dead-PID takeover claim is removed', report.removed.includes('deadpid.json.lock.takeover-3333333333333333') && !existsSync(deadPidClaim), report)
+      check('live-PID takeover claim is kept', report.kept.includes('live.json.lock.takeover-1111111111111111') && existsSync(liveClaim), report)
+      check('fresh empty takeover claim is kept', report.kept.includes('fresh.json.lock.takeover-2222222222222222') && existsSync(freshClaim), report)
+      check('old lockwrite temp is removed', report.removed.includes('partitions.json.123.456.lockwrite.tmp') && !existsSync(oldTmp), report)
+      check('fresh lockwrite temp is kept', report.kept.includes('partitions.json.123.789.lockwrite.tmp') && existsSync(freshTmp), report)
+      check('unrelated file is untouched', !report.removed.includes('readme.txt') && existsSync(other), report)
     } finally {
       rmSync(dir, { recursive: true, force: true })
+    }
+  }
+
+  console.log('\n== writePartitionIndexLocked：根目录残留自愈 ==')
+  {
+    const profile = mkdtempSync(join(tmpdir(), 'rg-partition-lock-'))
+    try {
+      const root = join(profile, '.recency-guard')
+      mkdirSync(root, { recursive: true })
+      const staleLock = join(root, 'partitions.json.lock')
+      writeFileSync(staleLock, '999999\n')
+      ageFile(staleLock, 3600)
+      const claim = join(root, 'partitions.json.lock.takeover-0c48a16909886c70')
+      writeFileSync(claim, '')
+      ageFile(claim, 3600)
+      const tmp = join(root, 'partitions.json.123.456.lockwrite.tmp')
+      writeFileSync(tmp, '{}')
+      ageFile(tmp, 3600)
+      await writePartitionIndexLocked(profile, { schemaVersion: 1, partitions: [] })
+      check('stale root lock is cleaned before locking', !existsSync(staleLock))
+      check('stale takeover claim is cleaned before locking', !existsSync(claim))
+      check('stale lockwrite temp is cleaned before locking', !existsSync(tmp))
+      const index = JSON.parse(String((await import('node:fs')).readFileSync(join(root, 'partitions.json'), 'utf8'))) as { schemaVersion?: number }
+      check('partition index is written by the locked path', index.schemaVersion === 1, index)
+    } finally {
+      rmSync(profile, { recursive: true, force: true })
     }
   }
 

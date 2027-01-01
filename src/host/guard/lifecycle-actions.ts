@@ -17,6 +17,7 @@ import { writePointer } from '../guard/decision.ts'
 import { abnormalRecoveryVerdict } from '../guard/abnormal-boot.ts'
 import { restoreDisabledExceptPrime, reenableOne, rollbackToPreCrash, type RecoveryDeps } from '../guard/recovery-actions.ts'
 import { watchPluginChanges } from '../guard/event-watch.ts'
+import { cleanupGuardedRowsIfUninstalled } from '../guard/guarded-rows.ts'
 import { AutoRestoreScheduler } from '../guard/auto-restore-scheduler.ts'
 import { environmentChanged, reconcilePrepared } from '../guard/recovery-policy.ts'
 // 崩溃决策的组装与判定快照提取到 crash-decision.ts（组合根只做取数与落盘）。
@@ -531,9 +532,23 @@ export class LifecycleActions extends GuardViews {
     this.disposed = true
     this.autoRestoreScheduler?.dispose()
     this.autoRestoreScheduler = null
+    // cycle-34：卸载（而非重载/正常退出）时 profile 清单已不再声明本插件；
+    // 此时移除 profile patch 里本插件写入的守护行，避免残留表达式继续
+    // 读取旧决策、把用户已卸载守护后仍留在 profile 里的插件关掉。
+    // 清单仍声明本插件（正常退出/HMR 重载）⇒ 什么都不做；清单不可读 ⇒ 保守跳过。
+    let cleanupNote = ''
+    try {
+      const cleanup = cleanupGuardedRowsIfUninstalled(this.profileDir, this.patchPath)
+      if (cleanup.removed.length > 0) cleanupNote = `；已移除卸载残留守护行 ${cleanup.removed.length} 条`
+      else if (cleanup.blocked !== undefined) {
+        this.ctx.logger?.warn?.(`[recency-guard] 卸载残留守护行未清理：${cleanup.blocked}`)
+      }
+    } catch (error) {
+      this.ctx.logger?.warn?.(`[recency-guard] 卸载残留守护行清理失败：${describeError(error)}`)
+    }
     try {
       await this.store.updateState((s) => ({ ...s, bootMarker: null }))
-      this.recordStep('shutdown', true, '退出清理完成')
+      this.recordStep('shutdown', true, `退出清理完成${cleanupNote}`)
     } catch (error) {
       /* best-effort: a crashed run simply leaves the marker for the next boot */
       this.recordStep('shutdown', false, describeError(error))

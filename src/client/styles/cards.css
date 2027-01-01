@@ -1,0 +1,337 @@
+/* ---------- 卡片网格 ---------- */
+
+.rg-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+  gap: 12px;
+}
+
+.rg-panel[data-form='narrow'] .rg-grid {
+  grid-template-columns: 1fr;
+}
+
+.rg-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 16px;
+  border: 1px solid var(--dsw-alias-border-l1);
+  border-radius: var(--dsw-radius-md, 12px);
+  background: var(--dsw-alias-bg-layer-1);
+  min-width: 0;
+  min-height: 0;
+}
+
+/**
+ * 卡片内容区固定高度 + 内部滚动（v0.9.1 用户需求）。
+ *
+ * 为什么限高而不是让内容自然伸展：展开的卡片多了之后，面板被单个
+ * 卡片撑到几千像素，下面的卡片要滚很久才看得到 —— 均匀的视口密度
+ * 比单卡的完整性更重要（这正是用户原始诉求）。
+ *
+ * - 默认 `--rg-card-body-h: 240px`：足够看约 10 行内容，超出内部滚动；
+ * - `overscroll-behavior: contain`：滚到尽头不把外层面板带着滚；
+ * - `.rg-card-enlarged` 解除限高（⤢ 按钮），摊开阅读长清单；
+ * - 窄形态把限高降到 180px（侧栏空间少，密度优先）。
+ */
+.rg-card-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  height: var(--rg-card-body-h, 240px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  min-height: 0;
+}
+
+/* 扩大态：解除限高，卡片按内容自然伸展（面板自身仍是滚动容器）。 */
+.rg-card-enlarged .rg-card-body {
+  height: auto;
+  max-height: none;
+  overflow-y: visible;
+}
+
+/* 扩大按钮：头部内的第二个动作，小尺寸、低对比，不与折叠箭头竞争。 */
+.rg-card-expand {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  margin-left: auto;
+  border-radius: var(--dsw-radius-sm, 8px);
+  color: var(--dsw-alias-label-tertiary);
+  cursor: pointer;
+  user-select: none;
+  transition: background var(--rg-motion-fast, 120ms) var(--rg-ease, ease);
+}
+.rg-card-expand:hover,
+.rg-card-expand:focus-visible {
+  background: var(--dsw-alias-bg-layer-2);
+  color: var(--dsw-alias-label-primary);
+}
+.rg-card-enlarged .rg-card-expand {
+  color: var(--dsw-alias-label-primary);
+}
+
+.rg-card-title {
+  margin: 0;
+  font-size: var(--dsw-font-s-14, 14px);
+  font-weight: var(--dsw-font-s-strong-14, 600);
+}
+
+/* 窄形态：侧栏空间少，密度优先 —— 内容区限高降为 180px。 */
+.rg-panel[data-form='narrow'] .rg-card-body {
+  --rg-card-body-h: 180px;
+}
+
+.rg-card-title {
+  margin: 0;
+  font-size: var(--dsw-font-s-14, 14px);
+  font-weight: var(--dsw-font-s-strong-14, 600);
+}
+
+.rg-card-subtitle {
+  margin: 4px 0 0;
+  font-size: var(--dsw-font-xxs-12, 12px);
+  font-weight: var(--dsw-font-xxs-strong-12, 600);
+  color: var(--dsw-alias-label-secondary);
+}
+
+.rg-card-note {
+  margin: 0;
+  font-size: var(--dsw-font-xxs-12, 12px);
+  color: var(--dsw-alias-label-secondary);
+}
+
+/* 可折叠卡片：标题行是按钮，整个头部可点。 */
+.rg-card-head {
+  appearance: none;
+  border: none;
+  background: none;
+  padding: 0;
+  margin: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  cursor: pointer;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+}
+
+.rg-card-head:focus-visible {
+  outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-alias-brand-primary);
+  outline-offset: 2px;
+  border-radius: var(--dsw-radius-xs, 4px);
+}
+
+.rg-card-head-hint {
+  margin-left: auto;
+  font-size: var(--dsw-font-xxxs-11, 11px);
+  color: var(--dsw-alias-label-tertiary, var(--dsw-alias-label-secondary));
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rg-card-chevron {
+  color: var(--dsw-alias-label-secondary);
+  font-size: var(--dsw-font-xxs-12, 12px);
+}
+
+.rg-card-collapsed {
+  padding-bottom: 10px;
+}
+
+.rg-card-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+/* ---------- 徽标 / 圆点 / 计数片 ---------- */
+
+.rg-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 8px;
+  border-radius: var(--dsw-radius-sm, 8px);
+  border: 1px solid var(--dsw-alias-border-l2);
+  font-size: var(--dsw-font-xxs-12, 12px);
+  white-space: nowrap;
+}
+
+.rg-badge-idle,
+.rg-badge-monitoring {
+  border-color: var(--dsw-alias-brand-primary);
+  color: var(--dsw-alias-brand-primary);
+}
+
+.rg-badge-crashed,
+.rg-badge-error {
+  border-color: var(--dsw-alias-state-error-primary);
+  color: var(--dsw-alias-state-error-primary);
+}
+
+.rg-badge-deciding,
+.rg-badge-worsening,
+.rg-badge-warn {
+  border-color: var(--dsw-alias-state-warn-primary);
+  color: var(--dsw-alias-state-warn-primary);
+}
+
+.rg-badge-stabilizing,
+.rg-badge-recovered,
+.rg-badge-improving,
+.rg-badge-success {
+  border-color: var(--dsw-alias-state-success-primary);
+  color: var(--dsw-alias-state-success-primary);
+}
+
+.rg-badge-stable,
+.rg-badge-neutral {
+  border-color: var(--dsw-alias-border-l2);
+  color: var(--dsw-alias-label-secondary);
+}
+
+.rg-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 6px;
+  border-radius: var(--dsw-radius-xs, 4px);
+  background: var(--dsw-alias-bg-layer-2);
+  color: var(--dsw-alias-label-secondary);
+  font-size: var(--dsw-font-xxxs-11, 11px);
+  white-space: nowrap;
+}
+
+.rg-chip-warn {
+  border: 1px solid var(--dsw-alias-state-warn-primary);
+  color: var(--dsw-alias-state-warn-primary);
+  background: none;
+}
+
+.rg-chip-more {
+  font-variant-numeric: tabular-nums;
+}
+
+.rg-names {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 3px;
+  min-width: 0;
+}
+
+.rg-dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--dsw-alias-label-secondary);
+  flex: none;
+}
+
+.rg-dot-info {
+  background: var(--dsw-alias-brand-primary);
+}
+
+.rg-dot-success {
+  background: var(--dsw-alias-state-success-primary);
+}
+
+.rg-dot-warn {
+  background: var(--dsw-alias-state-warn-primary);
+}
+
+.rg-dot-error {
+  background: var(--dsw-alias-state-error-primary);
+}
+
+/* ---------- 进度条 ---------- */
+
+.rg-bar {
+  display: inline-block;
+  width: 72px;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--dsw-alias-bg-layer-2);
+  overflow: hidden;
+  flex: none;
+}
+
+.rg-bar-wide {
+  width: 100%;
+}
+
+.rg-bar-fill {
+  display: block;
+  height: 100%;
+  background: var(--dsw-alias-brand-primary);
+  transition: width var(--rg-motion-medium) var(--rg-ease);
+}
+
+/* ---------- KPI 摘要条 ---------- */
+
+.rg-kpis {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 10px;
+}
+
+.rg-kpi {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  padding: 12px 14px;
+  border: 1px solid var(--dsw-alias-border-l1);
+  border-radius: var(--dsw-radius-md, 12px);
+  background: var(--dsw-alias-bg-layer-1);
+  min-width: 0;
+}
+
+.rg-kpi-label {
+  font-size: var(--dsw-font-xxs-12, 12px);
+  color: var(--dsw-alias-label-secondary);
+}
+
+.rg-kpi-value {
+  font-size: var(--dsw-font-s-14, 14px);
+  font-weight: var(--dsw-font-s-strong-14, 600);
+  font-variant-numeric: tabular-nums;
+}
+
+.rg-kpi-big {
+  font-size: var(--dsw-font-m-18, 18px);
+  font-weight: var(--dsw-font-m-18-font-weight, 600);
+}
+
+.rg-kpi-detail {
+  font-size: var(--dsw-font-xxxs-11, 11px);
+  color: var(--dsw-alias-label-tertiary, var(--dsw-alias-label-secondary));
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 100%;
+}
+
+.rg-kpi-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.rg-ring {
+  flex: none;
+}
+
+.rg-ring-text {
+  fill: var(--dsw-alias-label-primary);
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+

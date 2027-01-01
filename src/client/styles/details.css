@@ -1,0 +1,453 @@
+/* ---------- 描述列表 / 阶段轨道 ---------- */
+
+.rg-dl {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 4px 12px;
+  margin: 0;
+  font-size: var(--dsw-font-xs-13, 13px);
+}
+
+.rg-dl dt {
+  color: var(--dsw-alias-label-secondary);
+}
+
+.rg-dl dd {
+  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex-wrap: wrap;
+}
+
+.rg-dl-compact {
+  font-size: var(--dsw-font-xxs-12, 12px);
+}
+
+.rg-mono {
+  font-family: var(--dsw-font-mono, var(--dsw-font-family-mono, ui-monospace, monospace));
+  font-size: var(--dsw-font-xxs-12, 12px);
+  overflow-wrap: anywhere;
+}
+
+/* 阶段轨道：状态机不是进度条，visited 与 current 用不同通道表达。 */
+.rg-stage-rail {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+}
+
+.rg-stage-cell {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: var(--dsw-font-xxxs-11, 11px);
+  color: var(--dsw-alias-label-tertiary, var(--dsw-alias-label-secondary));
+}
+
+.rg-stage-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  border: 1px solid var(--dsw-alias-border-l2);
+  background: none;
+  flex: none;
+}
+
+.rg-stage-visited {
+  color: var(--dsw-alias-label-secondary);
+}
+
+.rg-stage-visited .rg-stage-dot {
+  background: var(--dsw-alias-border-l3, var(--dsw-alias-border-l2));
+  border-color: var(--dsw-alias-border-l3, var(--dsw-alias-border-l2));
+}
+
+.rg-stage-current {
+  color: var(--dsw-alias-label-primary);
+  font-weight: var(--dsw-font-xxxs-strong-11, 600);
+}
+
+.rg-stage-current .rg-stage-dot {
+  background: var(--dsw-alias-brand-primary);
+  border-color: var(--dsw-alias-brand-primary);
+  box-shadow: 0 0 0 2px var(--dsw-alias-bg-layer-2);
+}
+
+/* ---------- 指标 ---------- */
+
+.rg-metrics {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.rg-metric {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.rg-metric-label {
+  font-size: var(--dsw-font-xxs-12, 12px);
+  color: var(--dsw-alias-label-secondary);
+}
+
+.rg-metric-value {
+  font-size: var(--dsw-font-xs-13, 13px);
+  font-variant-numeric: tabular-nums;
+}
+
+.rg-metric-undefined {
+  color: var(--dsw-alias-label-secondary);
+  font-style: italic;
+}
+
+.rg-metric-reason {
+  font-size: var(--dsw-font-xxxs-11, 11px);
+  color: var(--dsw-alias-label-tertiary, var(--dsw-alias-label-secondary));
+}
+
+.rg-metric-detail {
+  font-size: var(--dsw-font-xxxs-11, 11px);
+  color: var(--dsw-alias-label-secondary);
+}
+
+.rg-trend {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+/* ---------- 迁移 / 决策 / 事件时间线 ---------- */
+
+.rg-transitions,
+.rg-decisions,
+.rg-events {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.rg-transition,
+.rg-decision,
+.rg-event {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+  font-size: var(--dsw-font-xxs-12, 12px);
+}
+
+.rg-transition-reason,
+.rg-decision-detail,
+.rg-event-detail {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--dsw-alias-label-secondary);
+}
+
+.rg-decision-bundle {
+  color: var(--dsw-alias-label-primary);
+}
+
+.rg-transition-time,
+.rg-decision-time,
+.rg-event-time {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+  color: var(--dsw-alias-label-tertiary, var(--dsw-alias-label-secondary));
+  font-size: var(--dsw-font-xxxs-11, 11px);
+}
+
+.rg-event-ago {
+  flex: none;
+  color: var(--dsw-alias-label-tertiary, var(--dsw-alias-label-secondary));
+  font-size: var(--dsw-font-xxxs-11, 11px);
+}
+
+/* ---------- 嫌疑排名 ---------- */
+
+.rg-risks {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+/* 「展开其余 N 个」按钮：左对齐的链接形态，与卡片内的其它操作区分。 */
+.rg-risks-expand {
+  align-self: flex-start;
+  margin-top: 2px;
+}
+
+.rg-risk {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--dsw-alias-border-l1);
+}
+
+.rg-risk:last-child {
+  border-bottom: none;
+  padding-bottom: 0;
+}
+
+.rg-risk-main {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.rg-risk-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--dsw-font-xs-13, 13px);
+}
+
+.rg-risk-score {
+  font-variant-numeric: tabular-nums;
+  font-size: var(--dsw-font-xs-13, 13px);
+}
+
+.rg-risk-detail {
+  font-size: var(--dsw-font-xxxs-11, 11px);
+  color: var(--dsw-alias-label-tertiary, var(--dsw-alias-label-secondary));
+}
+
+.rg-risk-actions {
+  display: flex;
+  gap: 6px;
+}
+
+/* ---------- 能力清单表 ---------- */
+
+.rg-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--dsw-font-xxs-12, 12px);
+  table-layout: fixed;
+}
+
+.rg-table th,
+.rg-table td {
+  text-align: left;
+  vertical-align: top;
+  padding: 5px 6px;
+  border-bottom: 1px solid var(--dsw-alias-hairline, var(--dsw-alias-border-l1));
+  overflow-wrap: anywhere;
+}
+
+.rg-table thead th {
+  color: var(--dsw-alias-label-secondary);
+  font-weight: var(--dsw-font-xxs-strong-12, 600);
+  white-space: nowrap;
+  border-bottom-color: var(--dsw-alias-border-l2);
+}
+
+.rg-table tbody tr {
+  cursor: pointer;
+}
+
+.rg-table tbody tr:hover {
+  background: var(--dsw-alias-interactive-bg-hover, var(--dsw-alias-bg-layer-2));
+}
+
+/* 选中行：左侧 2px 竖条 + 底色（只靠底色在暗色主题下不够显眼）。 */
+.rg-row-selected {
+  background: var(--dsw-alias-interactive-bg-active, var(--dsw-alias-bg-layer-2));
+  box-shadow: inset 2px 0 0 0 var(--dsw-alias-brand-primary);
+}
+
+/* 窄形态下表格会挤成一团 —— 列宽按「能力名 / 关系」两栏重排。 */
+.rg-panel[data-form='narrow'] .rg-table {
+  table-layout: auto;
+}
+
+.rg-panel[data-form='narrow'] .rg-table th:nth-child(2),
+.rg-panel[data-form='narrow'] .rg-table td:nth-child(2),
+.rg-panel[data-form='narrow'] .rg-table th:nth-child(3),
+.rg-panel[data-form='narrow'] .rg-table td:nth-child(3) {
+  display: none;
+}
+
+.rg-gaps {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.rg-gap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--dsw-font-xxs-12, 12px);
+}
+
+.rg-gap-detail {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--dsw-alias-label-secondary);
+}
+
+/* ---------- 项目分区 ---------- */
+
+.rg-partitions {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.rg-partition {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: var(--dsw-font-xxs-12, 12px);
+  padding: 3px 4px;
+  border-radius: var(--dsw-radius-xs, 4px);
+}
+
+.rg-partition-selected {
+  background: var(--dsw-alias-interactive-bg-active, var(--dsw-alias-bg-layer-2));
+  box-shadow: inset 2px 0 0 0 var(--dsw-alias-brand-primary);
+}
+
+.rg-partition-label {
+  font-weight: var(--dsw-font-xs-strong-13, 600);
+  max-width: 40%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rg-partition-workspace {
+  flex: 1 1 140px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  direction: rtl;
+  text-align: left;
+  font-size: var(--dsw-font-xxxs-11, 11px);
+  color: var(--dsw-alias-label-tertiary, var(--dsw-alias-label-secondary));
+}
+
+.rg-partition-time {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+  font-size: var(--dsw-font-xxxs-11, 11px);
+  color: var(--dsw-alias-label-tertiary, var(--dsw-alias-label-secondary));
+}
+
+/* ---------- 归档 ---------- */
+
+.rg-archive-run {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.rg-archives {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.rg-archive {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px 8px;
+  border: 1px solid var(--dsw-alias-border-l1);
+  border-radius: var(--dsw-radius-sm, 8px);
+}
+
+.rg-archive-dir {
+  font-family: var(--dsw-font-mono, var(--dsw-font-family-mono, ui-monospace, monospace));
+  font-size: var(--dsw-font-xxs-12, 12px);
+  overflow-wrap: anywhere;
+}
+
+.rg-archive-meta,
+.rg-archive-summary {
+  font-size: var(--dsw-font-xxxs-11, 11px);
+  color: var(--dsw-alias-label-tertiary, var(--dsw-alias-label-secondary));
+}
+
+/* ---------- 区块 / 页脚 ---------- */
+
+.rg-section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.rg-section-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.rg-section-title {
+  margin: 0;
+  font-size: var(--dsw-font-m-18, 18px);
+  font-weight: var(--dsw-font-m-18-font-weight, 600);
+}
+
+.rg-selection-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--dsw-font-xxs-12, 12px);
+  color: var(--dsw-alias-label-secondary);
+  padding: 2px 8px;
+  border: 1px solid var(--dsw-alias-brand-primary);
+  border-radius: 999px;
+}
+
+.rg-foot {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  border-top: 1px solid var(--dsw-alias-hairline, var(--dsw-alias-border-l1));
+  padding-top: 8px;
+  font-size: var(--dsw-font-xxxs-11, 11px);
+  color: var(--dsw-alias-label-tertiary, var(--dsw-alias-label-secondary));
+}
+

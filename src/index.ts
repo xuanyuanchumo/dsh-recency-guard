@@ -1,4 +1,5 @@
 import type { Context } from '@deepseek-ai/cordis'
+import { join } from 'node:path'
 import { LifecycleActions } from './host/guard/lifecycle-actions.ts'
 // schemastery 是**可选** peer：静态 import 会在缺失时让整个插件 require 崩，
 // 因此改由下方 `loadSchemastery()` 惰性解析 + 纯对象降级（v0.13 安装不崩修复）。
@@ -9,6 +10,7 @@ import { rejectUnknownConfigKeys } from './host/core/config-strict.ts'
 // resolved lazily so a missing optional peer can never stop the plugin from
 // loading.
 import { Store } from './host/data/store.ts'
+import { cleanStaleLocks } from './host/data/lock-hygiene.ts'
 import type { BundleLike } from './host/risk/recency.ts'
 import { installExitSentinel } from './host/guard/sentinel.ts'
 // 崩溃决策的组装与判定快照提取到 crash-decision.ts（组合根只做取数与落盘）。
@@ -338,6 +340,14 @@ export function apply(ctx: Context, config: Config) {
   // 共享镜像由 boot 的锁内提交补齐，读取端合成两者。
   const { partition } = registerPartition(readPartitionIndex(profile.dir), workspace)
   writePartitionRef(profile.dir, partition)
+  // 分区索引根目录的失效锁/claim/临时文件清理（cycle-34）。放在 apply 的同步
+  // 段：即便后续 boot 编排还没跑到 commitPartitionIndex（或失败降级），
+  // 也不让上一轮崩溃残留长期留在用户 profile 里。失败只忽略，绝不拖垮启动。
+  try {
+    cleanStaleLocks(join(profile.dir, '.recency-guard'))
+  } catch {
+    /* best effort */
+  }
 
   // 启动记录必须在**任何 effect / await 之前**完成（v0.20.2 顺序收紧）：
   // 它要读上一轮的崩溃哨兵，而 boot 编排的 `runBootOrchestration` 一旦获得

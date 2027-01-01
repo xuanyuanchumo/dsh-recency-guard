@@ -94,7 +94,7 @@ await writeFile('dist/host.js', await readFile('dist/index.js'))
 /**
  * 客户端侧：先出 CJS 到 staging，再包成 ModuleLoader 形态。
  * React 是平台模块：`require('react')` 由加载器解析，两份 React 会让 hooks 失效。
- * 样式表用 `text` loader 内联进 CJS（styles.css 是唯一样式真相源）；
+ * 样式表用 `text` loader 内联进 CJS（`src/client/styles/*.css` 是唯一样式真相源）；
  * styles.ts 在物化时把它写进 <style id>，与 anic 的 styleId 方案互不冲突。
  */
 const staging = 'dist/.client-cjs.tmp'

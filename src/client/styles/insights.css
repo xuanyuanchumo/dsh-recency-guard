@@ -1,0 +1,179 @@
+/* ---------- 决策因子卡（v0.13 方向③） ---------- */
+/* 三因子加权贡献的可视化分解：条形长度 = 该因子贡献（0~1），
+   让「为什么是它」从总分变成一个可读的成因结构。 */
+.rg-evidence-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.rg-evidence {
+  padding: 8px 10px;
+  border: 1px solid var(--dsw-alias-border-l1);
+  border-radius: var(--dsw-radius-m, 8px);
+  background: var(--dsw-alias-bg-layer-1, transparent);
+}
+/* 头号嫌疑加左侧强调边：它是「这一轮真正会被关掉的那个」。 */
+.rg-evidence-head {
+  border-left: 3px solid var(--dsw-alias-state-error-primary);
+}
+.rg-evidence-head-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.rg-evidence-bundle {
+  font-weight: 600;
+  word-break: break-all;
+}
+.rg-evidence-risk {
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+  color: var(--dsw-alias-label-secondary);
+}
+.rg-evidence-bars {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  margin-top: 6px;
+}
+.rg-evidence-bar-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+}
+.rg-evidence-bar-label {
+  flex: none;
+  width: 4.5em;
+  color: var(--dsw-alias-label-tertiary);
+}
+.rg-evidence-bar-track {
+  flex: 1 1 auto;
+  height: 5px;
+  border-radius: 3px;
+  background: var(--dsw-alias-hairline);
+  overflow: hidden;
+}
+.rg-evidence-bar {
+  display: block;
+  height: 100%;
+  border-radius: 3px;
+  transition: width 200ms ease;
+}
+.rg-evidence-bar-value {
+  flex: none;
+  width: 3.2em;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  color: var(--dsw-alias-label-secondary);
+}
+.rg-evidence-meta {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-top: 6px;
+  font-size: 11px;
+  color: var(--dsw-alias-label-tertiary);
+}
+/* 三因子各自的语义色：新近性=信息、实验性=警告、历史=错误。 */
+.rg-tone-info {
+  background: var(--dsw-alias-brand-primary);
+}
+.rg-tone-warn {
+  background: var(--dsw-alias-state-warning-primary, var(--dsw-alias-brand-primary));
+}
+.rg-tone-error {
+  background: var(--dsw-alias-state-error-primary);
+}
+@media (prefers-reduced-motion: reduce) {
+  .rg-evidence-bar {
+    transition: none;
+  }
+}
+
+/* ---------- 图谱结构洞察条（v0.13） ---------- */
+/* 把「能画」升级为「能读结构」：一条横向事实条，每个 chip 可点即定位。
+   色块之外还有一段可读句子（rg-struct-detail），保证灰度/色盲下信息不丢。 */
+.rg-graph-structure {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+  padding: 6px 10px;
+  border: 1px solid var(--dsw-alias-border-l1);
+  border-radius: var(--dsw-radius-m, 8px);
+  background: var(--dsw-alias-bg-layer-1, transparent);
+  font-size: 11px;
+}
+.rg-struct-heading {
+  font-weight: 600;
+  color: var(--dsw-alias-label-primary);
+}
+.rg-struct-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--dsw-alias-border-l1);
+  background: var(--dsw-alias-bg-base);
+}
+.rg-struct-label {
+  color: var(--dsw-alias-label-secondary);
+}
+.rg-struct-count {
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  color: var(--dsw-alias-label-primary);
+}
+.rg-struct-node {
+  max-width: 12em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.rg-struct-more,
+.rg-struct-summary,
+.rg-struct-detail {
+  color: var(--dsw-alias-label-tertiary);
+}
+.rg-struct-detail {
+  flex-basis: 100%;
+  font-size: 10px;
+  line-height: 1.5;
+}
+/* chip 的语义底色（用极低不透明度，避免抢走节点主色）。 */
+.rg-tone-bg-info {
+  border-color: var(--dsw-alias-brand-primary);
+}
+.rg-tone-bg-warn {
+  border-color: var(--dsw-alias-state-warning-primary, var(--dsw-alias-brand-primary));
+}
+.rg-tone-bg-error {
+  border-color: var(--dsw-alias-state-error-primary);
+}
+.rg-tone-bg-neutral {
+  opacity: 0.75;
+}
+
+/* ---------- 共现验证卡（v0.13 方向④） ---------- */
+/* 只报「能否加权」，不报加权值：加权需要额外的严格化论证。
+   不可判定显示文字而不是 0%，避免被读成「这类崩溃从不关插件」。 */
+.rg-note {
+  margin: 6px 0 0;
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--dsw-alias-label-secondary);
+}
+.rg-note-ok {
+  color: var(--dsw-alias-brand-primary);
+}
+.rg-note-muted {
+  color: var(--dsw-alias-label-tertiary);
+}

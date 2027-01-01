@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { readAllStyles } from './css-source.ts'
 
 /**
  * 卡片头部排版的结构断言（真机回归：标题被挤成单字竖排）。
@@ -16,7 +17,8 @@ import { fileURLToPath } from 'node:url'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const root = join(here, '..', '..')
-const styles = readFileSync(join(root, 'src/client/styles.ts'), 'utf8')
+// cycle-34：styles.ts 现按领域拼接 src/client/styles/*.css，静态契约读取合并结果。
+const styles = readAllStyles()
 const cards = readFileSync(join(root, 'src/client/panel/PanelCards.tsx'), 'utf8')
 // cycle-22 拆分后卡片实现分散在 panel-cards-*.tsx（PanelCards.tsx 只剩 re-export 桶）。
 const cardSources = [
@@ -36,13 +38,24 @@ function check(name: string, cond: boolean, detail?: unknown): void {
   }
 }
 
-/** 取出某个选择器的规则体（源码里第一处；找不到返回空串）。 */
+/**
+ * 取出某个选择器**最终生效**的规则体（同选择器多次出现时取最后一块）。
+ *
+ * cycle-34 拆分后卡片基础样式在 `styles/cards.css`，而 v0.16 的布局覆盖在
+ * `styles/graph-overlay.css`（层叠顺序最后，与原 `GRAPH_CSS` 等价）；按 CSS
+ * 层叠语义取最后一块，测试才对得上浏览器实际生效的声明。
+ */
 function ruleBody(source: string, selector: string): string {
-  const at = source.indexOf(selector)
-  if (at < 0) return ''
-  const open = source.indexOf('{', at)
-  const close = source.indexOf('}', open)
-  return open < 0 || close < 0 ? '' : source.slice(open + 1, close)
+  let at = source.indexOf(selector)
+  let body = ''
+  while (at >= 0) {
+    const open = source.indexOf('{', at)
+    const close = open < 0 ? -1 : source.indexOf('}', open)
+    if (open < 0 || close < 0) return body
+    body = source.slice(open + 1, close)
+    at = source.indexOf(selector, close + 1)
+  }
+  return body
 }
 
 console.log('\n[标题：不竖排、可省略、保留全称]')
@@ -51,7 +64,9 @@ check('标题规则存在', titleRule.length > 0)
 check('标题不换行（nowrap）', /white-space:\s*nowrap/.test(titleRule), titleRule)
 check('空间不足用省略号而不是逐字断行', /text-overflow:\s*ellipsis/.test(titleRule) && /overflow:\s*hidden/.test(titleRule))
 check('CJK 不在字间断行（keep-all）', /word-break:\s*keep-all/.test(titleRule))
-check('禁止 overflow-wrap: anywhere（会造成单字竖排）', !/overflow-wrap:\s*anywhere/.test(styles))
+// cycle-34：拆分后全部 CSS 合并读取，其他区域（描述列表等）合法使用 anywhere；
+// 本条只约束卡片标题规则本身不得用 anywhere 造成单字竖排。
+check('禁止标题使用 overflow-wrap: anywhere（会造成单字竖排）', !/overflow-wrap:\s*anywhere/.test(titleRule) && /overflow-wrap:\s*normal/.test(titleRule))
 check('标题容器允许收缩但带 min-width:0', /min-width:\s*0/.test(titleRule) && /flex:\s*1 1 auto/.test(titleRule))
 const headRule = ruleBody(styles, '.rg-card-head {')
 check('卡片头部允许收缩（min-width:0）', /min-width:\s*0/.test(headRule))

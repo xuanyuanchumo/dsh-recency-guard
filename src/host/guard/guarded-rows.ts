@@ -4,7 +4,7 @@ import { staysInside } from '../core/path-safe.ts'
 // cycle-20：经顶层 adapter 收口层引用（而非绕过它直连 host 内部实现）——
 // 让 adapter 域成为真实的外部格式适配入口，而不是零消费方的死 re-export。
 import { readPatchRows, readPatchRowsFromText, guardedRowText, validatePatchText, ensurePatchBackup } from '../../adapters/patch/index.ts'
-import { guardExpression } from './decision.ts'
+import { guardExpression, POINTER_RELATIVE_PATH } from './decision.ts'
 import { isOfficial, isExperimentalName } from '../risk/recency.ts'
 import { readDeclaredDependencies } from '../observe/observations.ts'
 
@@ -331,4 +331,146 @@ export function hasGuardedRows(patchPath: string): boolean {
 /** profile patch 是否存在。 */
 export function patchExists(patchPath: string): boolean {
   return existsSync(patchPath)
+}
+
+/* ------------------------------------------------------------------------ *
+ * cycle-34：卸载残留清理
+ * ------------------------------------------------------------------------ */
+
+/** 一次「移除本插件写入的守护行」的结果。 */
+export interface GuardRemovalResult {
+  /** 被移除的守护行 id。 */
+  removed: string[]
+  /** 是否真的改写了文件。 */
+  changed: boolean
+  /** 校验/写入失败时的原因（此时文件保持原样或未改动）。 */
+  blocked?: string
+  warnings?: string[]
+}
+
+/** 卸载检查结果。 */
+export interface GuardCleanupResult extends GuardRemovalResult {
+  /** 清单是否仍声明本插件；`null` = 清单不可读，保守不动文件。 */
+  installed: boolean | null
+}
+
+/**
+ * 从 profile patch 文本中剥离**本插件写入的**守护行（纯函数）。
+ *
+ * 只删同时满足以下条件的顶层序列块：
+ * 1. 块内 `disabled:` 是 `!!js` 动态表达式；
+ * 2. 表达式含本插件的指针路径标记（`POINTER_RELATIVE_PATH`）。
+ *
+ * 其余行（用户配置覆盖、其他插件、注释）逐字节保留。桌面真机上的守护行
+ * 可能被 YAML 序列化器折成多行（`!!js "(() => { ...` 跨数十行），所以按
+ * 「顶层 `- ` 项」切块而不是按单行正则匹配。
+ */
+export function stripGuardedRowsFromText(
+  text: string,
+  marker: string = POINTER_RELATIVE_PATH,
+): { text: string; removed: string[] } {
+  const lines = text.split('\n')
+  const remove = new Set<number>()
+  const removed: string[] = []
+  let i = 0
+  while (i < lines.length) {
+    const line = lines[i] as string
+    // 只认顶层序列项（profile patch 的 Loader 行）；缩进的 config 行不碰。
+    if (!/^-(?:\s|$)/.test(line)) {
+      i += 1
+      continue
+    }
+    let j = i + 1
+    while (j < lines.length) {
+      const next = lines[j] as string
+      if (/^-(?:\s|$)/.test(next)) break
+      // 顶层非缩进、非空、非注释行（如空数组标记 `[]` 或顶层映射）结束本块。
+      if (next.trim() !== '' && !/^\s/.test(next) && !next.startsWith('#')) break
+      if (next.startsWith('#')) break
+      j += 1
+    }
+    // 尾随空行不属于行本身，剥离后保留它们作为分隔。
+    let end = j
+    while (end > i + 1 && (lines[end - 1] as string).trim() === '') end -= 1
+    const blockText = lines.slice(i, end).join('\n')
+    if (/disabled:\s*!!js\b/.test(blockText) && blockText.includes(marker)) {
+      const id = readPatchRowsFromText(blockText)[0]?.id ?? '(unknown)'
+      removed.push(id)
+      for (let k = i; k < end; k += 1) remove.add(k)
+    }
+    i = j
+  }
+  if (removed.length === 0) return { text, removed: [] }
+  const kept = lines.filter((_, idx) => !remove.has(idx))
+  const hasContent = kept.some((l) => l.trim() !== '' && !l.trim().startsWith('#'))
+  const next = hasContent ? kept.join('\n') : '[]\n'
+  return { text: next, removed }
+}
+
+/**
+ * 从 profile patch 文件移除本插件守护行 —— 校验后原子写 + 回读复核。
+ * 失败不抛（卸载/退出路径必须 best-effort），返回可观测结果。
+ */
+export function removeGuardedRows(patchPath: string, marker: string = POINTER_RELATIVE_PATH): GuardRemovalResult {
+  let current = ''
+  try {
+    current = readFileSync(patchPath, 'utf8')
+  } catch {
+    return { removed: [], changed: false }
+  }
+  const stripped = stripGuardedRowsFromText(current, marker)
+  if (stripped.removed.length === 0) return { removed: [], changed: false }
+  const verdict = validatePatchText(stripped.text)
+  if (!verdict.ok) {
+    return { removed: [], changed: false, blocked: verdict.reason ?? 'YAML 校验未通过', warnings: verdict.warnings }
+  }
+  try {
+    writeAtomic(patchPath, stripped.text)
+    const landed = readFileSync(patchPath, 'utf8')
+    const landedVerdict = validatePatchText(landed)
+    if (!landedVerdict.ok) {
+      writeAtomic(patchPath, current)
+      return { removed: [], changed: false, blocked: landedVerdict.reason ?? '落盘内容不可解析，已回滚', warnings: verdict.warnings }
+    }
+    if (landed !== stripped.text) {
+      return { removed: [], changed: false, blocked: '落盘内容与预期不一致（疑似并发写入），未覆盖', warnings: verdict.warnings }
+    }
+    return { removed: stripped.removed, changed: true, warnings: verdict.warnings }
+  } catch (error) {
+    return {
+      removed: [],
+      changed: false,
+      blocked: `写入失败：${error instanceof Error ? error.message : String(error)}`,
+      warnings: verdict.warnings,
+    }
+  }
+}
+
+/**
+ * 若 profile 清单已不再声明本插件，则移除 profile patch 里的守护行。
+ *
+ * 触发面：
+ * - `shutdown()`（HMR 卸载/升级卸载旧实例时）；
+ * - `plugin-manager/changed`（插件管理器变更后的兜底）。
+ *
+ * 保守规则：profile `package.json` 缺失或不可解析时 `installed = null`，
+ * **不做任何删除**（无法确认是否卸载，宁可留下幂等行也不误删用户配置）。
+ */
+export function cleanupGuardedRowsIfUninstalled(profileDir: string, patchPath: string): GuardCleanupResult {
+  let installed: boolean | null
+  try {
+    const manifest = JSON.parse(readFileSync(join(profileDir, 'package.json'), 'utf8')) as {
+      dependencies?: Record<string, unknown>
+      dsh?: { profile?: { bundles?: unknown } }
+    }
+    const deps = manifest.dependencies
+    const bundles = manifest.dsh?.profile?.bundles
+    const inDeps = deps !== undefined && deps !== null && typeof deps === 'object' && Object.prototype.hasOwnProperty.call(deps, GUARD_PACKAGE_NAME)
+    const inBundles = Array.isArray(bundles) && bundles.includes(GUARD_PACKAGE_NAME)
+    installed = inDeps || inBundles
+  } catch {
+    installed = null
+  }
+  if (installed !== false) return { installed, removed: [], changed: false }
+  return { installed, ...removeGuardedRows(patchPath) }
 }

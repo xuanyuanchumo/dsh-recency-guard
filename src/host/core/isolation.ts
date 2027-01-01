@@ -4,6 +4,7 @@ import { mkdir, rename, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { withFileLock } from '@deepseek-ai/dsh-atomic-write'
 import { writeFileAtomicSync } from './atomic-sync.ts'
+import { cleanStaleLocks } from '../data/lock-hygiene.ts'
 
 /**
  * 项目隔离 —— 让同一个守护插件在多个工作区并存时互不污染。
@@ -337,6 +338,9 @@ export function writePartitionIndex(profileDir: string, index: PartitionIndex): 
   try {
     const dir = join(profileDir, '.recency-guard')
     if (!existsSync(dir)) mkdirSync(dir, { recursive: true })
+    // 同步降级路径同样顺手清理根目录的失效锁/takeover/临时残留，
+    // 避免「锁路径失败 → 降级写」后残留文件再也无人处理。
+    cleanStaleLocks(dir)
     const path = join(dir, PARTITION_INDEX_FILENAME)
 
     // 第 2 层：与落盘的最新索引求并集（以落盘为准的 key 集合 + 本索引的更新）。
@@ -378,6 +382,10 @@ export async function writePartitionIndexLocked(profileDir: string, index: Parti
   try {
     const dir = join(profileDir, '.recency-guard')
     await mkdir(dir, { recursive: true })
+    // 先清掉上一轮崩溃遗留的失效锁 / takeover claim / lockwrite 临时文件，
+    // 再交给 withFileLock；否则一个接管中途崩溃留下的 claim 会让后续每次
+    // 启动都走「3s 超时 → 降级同步写」的昂贵路径（真机实测残留已存在数周）。
+    cleanStaleLocks(dir)
     const path = join(dir, PARTITION_INDEX_FILENAME)
     // 引用文件先写、且不依赖锁：它们只碰自己的键，天然并发安全。
     for (const partition of index.partitions) writePartitionRef(profileDir, partition)

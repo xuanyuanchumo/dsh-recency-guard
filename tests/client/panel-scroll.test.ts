@@ -19,12 +19,10 @@
  *   3. `overflow-y: auto`    自己滚
  *   4. `overscroll-behavior: contain`  滚到尽头不把宿主带着滚
  */
-import { readFileSync } from 'node:fs'
-import { fileURLToPath } from 'node:url'
-import { dirname, join } from 'node:path'
+import { readAllStyles } from './css-source.ts'
 
-const here = dirname(fileURLToPath(import.meta.url))
-const css = readFileSync(join(here, '..', '..', 'src', 'client', 'styles.css'), 'utf8')
+// cycle-34：样式按领域拆到 src/client/styles/*.css，由公共读取器按层叠顺序合并。
+const css = readAllStyles()
 
 let failures = 0
 function check(name: string, cond: boolean, detail?: unknown) {

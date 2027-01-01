@@ -1,0 +1,323 @@
+/* ---------- 头部 ---------- */
+
+.rg-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.rg-header-main {
+  min-width: 0;
+  flex: 1 1 260px;
+}
+
+.rg-title {
+  margin: 0;
+  font-size: var(--dsw-font-l-20, 20px);
+  font-weight: var(--dsw-font-l-20-font-weight, 600);
+  color: var(--dsw-alias-label-primary);
+}
+
+.rg-panel[data-form='narrow'] .rg-title {
+  font-size: var(--dsw-font-m-18, 18px);
+}
+
+.rg-subtitle {
+  margin: 4px 0 0;
+  font-size: var(--dsw-font-xs-13, 13px);
+  color: var(--dsw-alias-label-secondary);
+  overflow-wrap: anywhere;
+}
+
+.rg-project-name {
+  font-weight: var(--dsw-font-xs-strong-13, 600);
+  color: var(--dsw-alias-label-primary);
+}
+
+.rg-partition-workspace-full {
+  font-size: var(--dsw-font-xxs-12, 12px);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 100%;
+  direction: ltr;
+}
+
+.rg-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+/* ---------- 控件 ---------- */
+
+.rg-button {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: var(--rg-control-h);
+  border: 1px solid var(--dsw-alias-border-l2);
+  background: var(--dsw-alias-bg-layer-1);
+  color: var(--dsw-alias-label-primary);
+  border-radius: var(--dsw-radius-sm, 8px);
+  padding: 4px 12px;
+  font: inherit;
+  font-size: var(--dsw-font-xs-13, 13px);
+  cursor: pointer;
+  transition:
+    background var(--rg-motion-fast) var(--rg-ease),
+    border-color var(--rg-motion-fast) var(--rg-ease);
+}
+
+.rg-button:hover:not(:disabled) {
+  background: var(--dsw-alias-interactive-bg-hover, var(--dsw-alias-bg-layer-2));
+}
+
+.rg-button:focus-visible {
+  outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-alias-brand-primary);
+  outline-offset: 2px;
+}
+
+.rg-button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.rg-button-small {
+  min-height: 24px;
+  padding: 2px 9px;
+  font-size: var(--dsw-font-xxs-12, 12px);
+}
+
+.rg-button-icon {
+  min-width: 28px;
+  padding: 2px 6px;
+  justify-content: center;
+  font-size: var(--dsw-font-s-14, 14px);
+  line-height: 1;
+}
+
+.rg-button-danger {
+  border-color: var(--dsw-alias-state-error-primary);
+  color: var(--dsw-alias-state-error-primary);
+}
+
+.rg-button-active {
+  border-color: var(--dsw-alias-brand-primary);
+  color: var(--dsw-alias-brand-primary);
+}
+
+/* 轮询暂停态按钮（暂停 = 需要被看见的状态，不能只靠 aria-pressed）。 */
+.rg-button-paused {
+  border-color: var(--dsw-alias-state-warn-primary);
+  color: var(--dsw-alias-state-warn-primary);
+}
+
+.rg-link {
+  appearance: none;
+  border: none;
+  background: none;
+  padding: 0 2px;
+  font: inherit;
+  font-size: inherit;
+  color: var(--dsw-alias-brand-primary);
+  cursor: pointer;
+  text-decoration: underline;
+}
+
+/* 分段控件（布局 / 着色口径）。 */
+.rg-segmented {
+  display: inline-flex;
+  align-items: stretch;
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: var(--dsw-radius-sm, 8px);
+  overflow: hidden;
+  background: var(--dsw-alias-bg-layer-1);
+}
+
+.rg-segment {
+  appearance: none;
+  border: none;
+  border-right: 1px solid var(--dsw-alias-border-l1);
+  background: none;
+  color: var(--dsw-alias-label-secondary);
+  padding: 3px 9px;
+  font: inherit;
+  font-size: var(--dsw-font-xxs-12, 12px);
+  cursor: pointer;
+  transition: background var(--rg-motion-fast) var(--rg-ease);
+}
+
+.rg-segment:last-child {
+  border-right: none;
+}
+
+.rg-segment:hover {
+  background: var(--dsw-alias-interactive-bg-hover, var(--dsw-alias-bg-layer-2));
+}
+
+.rg-segment[aria-pressed='true'] {
+  background: var(--dsw-alias-interactive-bg-active, var(--dsw-alias-bg-layer-2));
+  color: var(--dsw-alias-label-primary);
+  font-weight: var(--dsw-font-xxs-strong-12, 600);
+}
+
+.rg-segment:focus-visible {
+  outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-alias-brand-primary);
+  outline-offset: -2px;
+}
+
+.rg-field {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.rg-field-grow {
+  flex: 1 1 160px;
+}
+
+.rg-field-label {
+  font-size: var(--dsw-font-xxs-12, 12px);
+  color: var(--dsw-alias-label-secondary);
+}
+
+.rg-input,
+.rg-select {
+  min-height: var(--rg-control-h);
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: var(--dsw-radius-sm, 8px);
+  background: var(--dsw-alias-bg-layer-1);
+  color: var(--dsw-alias-label-primary);
+  padding: 2px 8px;
+  font: inherit;
+  font-size: var(--dsw-font-xs-13, 13px);
+  max-width: 100%;
+}
+
+.rg-input:focus-visible,
+.rg-select:focus-visible {
+  outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-alias-brand-primary);
+  outline-offset: 1px;
+}
+
+/* 功能域 chip 的首字徽标（v0.20.0）：方形 + 主题色，与 tone 圆点形状区分
+   （颜色不是唯一通道的同族纪律：形状不同才不会把「观察」误读成某色调）。 */
+.rg-legend-domain {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 14px;
+  height: 14px;
+  padding: 0 2px;
+  border-radius: var(--dsw-radius-xs, 4px);
+  background: var(--dsw-alias-brand-primary);
+  color: var(--dsw-alias-bg-layer-1, #fff);
+  font-size: 10px;
+  font-weight: var(--dsw-font-xxs-strong-12, 600);
+  line-height: 1;
+}
+
+/* ---------- 提示条 ---------- */
+
+.rg-notice {
+  margin: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--dsw-alias-state-warn-primary);
+  border-radius: var(--dsw-radius-sm, 8px);
+  background: var(--dsw-alias-bg-layer-1);
+  color: var(--dsw-alias-label-primary);
+  font-size: var(--dsw-font-xxs-12, 12px);
+}
+
+/* 危险动作确认条：内联在面板里，不使用会冻结 WebView 的原生 confirm。 */
+.rg-confirm {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--dsw-alias-state-warn-primary);
+  border-radius: var(--dsw-radius-sm, 8px);
+  background: var(--dsw-alias-bg-layer-1);
+}
+
+.rg-confirm p {
+  flex: 1 1 240px;
+  margin: 0;
+  color: var(--dsw-alias-label-primary);
+  font-size: var(--dsw-font-xs-13, 13px);
+}
+
+.rg-confirm .rg-confirm-hint {
+  flex-basis: 100%;
+  color: var(--dsw-alias-label-secondary);
+  font-size: var(--dsw-font-xs-12, 12px);
+}
+
+.rg-error {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: var(--dsw-radius-sm, 8px);
+  border: 1px solid var(--dsw-alias-state-error-primary);
+  color: var(--dsw-alias-state-error-primary);
+  font-size: var(--dsw-font-xs-13, 13px);
+}
+
+.rg-empty {
+  margin: 0;
+  padding: 8px 0;
+  font-size: var(--dsw-font-xs-13, 13px);
+  color: var(--dsw-alias-label-secondary);
+}
+
+.rg-muted {
+  color: var(--dsw-alias-label-tertiary, var(--dsw-alias-label-secondary));
+}
+
+.rg-strong {
+  font-weight: var(--dsw-font-xs-strong-13, 600);
+}
+
+.rg-block {
+  display: block;
+}
+
+.rg-ellipsis {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rg-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 16px;
+  margin-left: 6px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: var(--dsw-alias-bg-layer-2);
+  color: var(--dsw-alias-label-secondary);
+  font-size: var(--dsw-font-xxxs-11, 11px);
+}
+
+/* 加载 / 不可用状态块：占位高度稳定，避免轮询时页面跳动。 */
+.rg-state-block {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 24px 0;
+}
+
+.rg-state-title {
+  margin: 0;
+  font-size: var(--dsw-font-m-18, 18px);
+  font-weight: var(--dsw-font-m-18-font-weight, 600);
+}
+

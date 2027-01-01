@@ -2,7 +2,7 @@ import { readdirSync, readFileSync, rmSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 
 /**
- * 失效写锁的清理（T14-05，从 store.ts 纯提取）。
+ * 失效写锁的清理（T14-05，从 store.ts 纯提取；cycle-34 扩展 takeover / tmp 残留）。
  *
  * ## 为什么单独成文件
  *
@@ -18,6 +18,17 @@ import { join } from 'node:path'
  * updateState 超时 → boot 重抛 → 宿主 fatal load failure（DSH 起不来，连续 5 次）。
  * 另外 `process.kill(0, 0)` 在 POSIX 上成功（= 当前进程组），所以 pid=0
  * 的锁**不是**「活进程持有」——它必须被当不完整记录清掉。
+ *
+ * ## cycle-34 真机补充
+ *
+ * 桌面端 `.recency-guard/` 根目录出现过两类不会被旧规则清掉的残留：
+ * - `partitions.json.lock.takeover-<hash>`：atomic-write 接管已死锁时创建的
+ *   claim 文件；持有者崩溃后永远是 0 字节；
+ * - `*.lockwrite.tmp`：分区索引加锁写在 rename 前被杀留下的临时文件。
+ *
+ * 它们不会直接卡死宿主，但会无限累积在用户 profile 里（且旧锁文件本身
+ * 在根目录从未被清理）。这里把它们纳入同一套「超过年龄阈值 + 记录不可用
+ * 或持有进程已死」判据。
  */
 /**
  * 陈旧写锁的最小年龄（毫秒）。
@@ -29,11 +40,17 @@ import { join } from 'node:path'
  */
 const STALE_LOCK_MIN_AGE_MS = 5_000
 
+/** atomic-write 接管 claim：`<lock>.takeover-<sha256(record) 前 16 位>`。 */
+const TAKEOVER_CLAIM_PATTERN = /\.lock\.takeover-[0-9a-f]{16}$/
+
+/** `writePartitionIndexLocked` 在锁内写的临时文件（rename 前崩溃会留下）。 */
+const LOCKWRITE_TMP_PATTERN = /\.lockwrite\.tmp$/
+
 /** 陈旧锁清理结果（可观测：清了什么、留了什么、为什么）。 */
 export interface StaleLockReport {
-  /** 被清理的锁文件名。 */
+  /** 被清理的锁/claim/临时文件名。 */
   removed: string[]
-  /** 保留的锁文件名（可能仍被活进程持有，或太新）。 */
+  /** 保留的文件名（可能仍被活进程持有，或太新）。 */
   kept: string[]
 }
 
@@ -47,18 +64,33 @@ function processAlive(pid: number): boolean {
   }
 }
 
+/** 判断一个 pid 记录是否「空/非法/对应进程已死」；读失败返回 null。 */
+function recordIsStale(path: string): boolean | null {
+  let text: string
+  try {
+    text = readFileSync(path, 'utf8').trim()
+  } catch {
+    return null
+  }
+  const pid = Number(text)
+  const incomplete = text === '' || !Number.isInteger(pid) || pid <= 0
+  if (!incomplete && processAlive(pid)) return false
+  return true
+}
+
 /**
- * 清理**失效的写锁**（v0.11.1 紧急修复）。
+ * 清理**失效的写锁与锁残留**（v0.11.1 紧急修复 + cycle-34 扩展）。
  *
  * 背景（真机实锤）：宿主崩溃恰好发生在锁文件创建与写入 PID 之间，留下
  * 一个 **0 字节的 `state.json.lock`**。`@deepseek-ai/dsh-atomic-write` 的
  * 接管逻辑只在锁里**有可读 PID 且进程已死**时才删除；记录不完整的锁
  * 会被一直等待，2 秒后超时抛错 —— 而该错误发生在 `boot()` 里，直接成了
- * 宿主 `fatal load failure`（DSH 起不来）。守护设施绝不能把主流程拖死。
+ * 宿主 `fatal load failure`（DSH 起不来）。
  *
  * 清理判据（任一成立且超过年龄阈值）：
- * - 锁内容为空 / 不是正整数 PID（不完整记录，永远无法被接管）；
- * - PID 对应的进程不存在（等价于库的接管语义，提前做掉少等 2 秒）；
+ * - 锁 / takeover claim：内容为空、不是正整数 PID，或 PID 对应进程不存在；
+ * - `*.lockwrite.tmp`：同样是超过年龄阈值的孤儿临时文件（只可能是
+ *   rename 前被强杀的写者留下的）；
  * - 其余保留（可能真被活进程持有 —— 那种情况必须等，不能抢）。
  */
 export function cleanStaleLocks(dir: string, now = Date.now()): StaleLockReport {
@@ -70,23 +102,25 @@ export function cleanStaleLocks(dir: string, now = Date.now()): StaleLockReport 
     return report
   }
   for (const name of entries) {
-    if (!name.endsWith('.lock')) continue
+    const isLock = name.endsWith('.lock')
+    const isTakeoverClaim = TAKEOVER_CLAIM_PATTERN.test(name)
+    const isLockwriteTmp = LOCKWRITE_TMP_PATTERN.test(name)
+    if (!isLock && !isTakeoverClaim && !isLockwriteTmp) continue
     const path = join(dir, name)
     try {
-      if (now - statSync(path).mtimeMs < STALE_LOCK_MIN_AGE_MS) {
+      const stat = statSync(path)
+      if (!stat.isFile() || now - stat.mtimeMs < STALE_LOCK_MIN_AGE_MS) {
         report.kept.push(name)
         continue
       }
-      let text = ''
-      try {
-        text = readFileSync(path, 'utf8').trim()
-      } catch {
-        report.kept.push(name)
+      if (isLockwriteTmp) {
+        // 临时文件没有 PID 记录；超过最小年龄仍未被 rename 走即可判为孤儿。
+        rmSync(path, { force: true })
+        report.removed.push(name)
         continue
       }
-      const pid = Number(text)
-      const incomplete = text === '' || !Number.isInteger(pid) || pid <= 0
-      if (!incomplete && processAlive(pid)) {
+      const stale = recordIsStale(path)
+      if (stale !== true) {
         report.kept.push(name)
         continue
       }

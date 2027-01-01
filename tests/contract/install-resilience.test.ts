@@ -103,7 +103,7 @@ async function main() {
     check('engines.dsh 不写上界/或分支', !range.includes('<') && !range.includes('||'), range)
     // 宿主 app-boot 用 semver.satisfies(..., {includePrerelease:true}) 判定；
     // 这里用同一语义证明当前两代 rc 宿主都在开放下限内（rc.2 是 cycle-29 实测版本）。
-    for (const host of ['0.3.0-rc.1', '0.3.0-rc.2']) {
+    for (const host of ['0.3.0-rc.1', '0.3.0-rc.2', '0.4.0-rc.2']) {
       check(`当前宿主 ${host} 满足开放下限`, satisfies(host, range, { includePrerelease: true }), range)
     }
     const readme = readFileSync(join(projectRoot, 'README.md'), 'utf8')

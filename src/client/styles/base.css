@@ -1,0 +1,67 @@
+/**
+ * 管理面板的样式。
+ *
+ * ## 纪律
+ *
+ * 1. **只用主题变量**：颜色、圆角、字体全部引用 `--dsw-alias-*` / `--dsw-radius-*`
+ *    / `--dsw-shadow-*` 家族。宿主重命名一个变量时面板只是变丑，不会崩 ——
+ *    因此每个 var() 都带一个保守的兜底值。
+ * 2. **两种形态按容器宽度**：`.rg-panel[data-form="narrow"]` 由 JS 测出的
+ *    面板宽度驱动（面板可能挂在被拖窄的侧栏里，媒体查询量的是窗口，会答错）。
+ * 3. **局部动效令牌**：过渡时长与缓动定义在 `.rg-panel` 上的 `--rg-*`，
+ *    不依赖未经验证的全局 `--ds-*`（生态插件同样自持这套令牌）。
+ * 4. **不写死容器宽度**：面板占满宿主给的中央面板区域。
+ * 5. **对比度**：正文 `--dsw-alias-label-primary`，次要 `--dsw-alias-label-secondary`，
+ *    提示 `--dsw-alias-label-tertiary`（亮/暗主题都由宿主保证可读）。
+ */
+
+.rg-panel {
+  /* 局部令牌：控件高度、动效、间距。改一处，整块面板跟着一致。 */
+  --rg-control-h: 28px;
+  --rg-motion-fast: 120ms;
+  --rg-motion-medium: 200ms;
+  --rg-ease: cubic-bezier(0.2, 0, 0, 1);
+  --rg-gap: 16px;
+
+  display: flex;
+  flex-direction: column;
+  gap: var(--rg-gap);
+  padding: 20px 24px 32px;
+  min-width: 0;
+  color: var(--dsw-alias-label-primary);
+  background: var(--dsw-alias-bg-base);
+  font-family: var(--dsw-font-family);
+  font-size: var(--dsw-font-s-14, 14px);
+  line-height: var(--dsw-font-s-14-line-height, 22px);
+
+  /**
+   * 面板必须**自己**是滚动容器。
+   *
+   * 为什么不能指望宿主：实测（沙箱 sb-rg-c5）宿主槽位是这样一串
+   *   .centerCol { overflow-y: hidden }        ← 祖先把溢出裁掉
+   *   .mainPanel { height: 714px; overflow: visible }
+   *   .rg-panel  { height: 3965px }            ← 内容自然高度，超出后直接被裁
+   * 文档本身不滚（docScrollH == clientH == 714），因此**下方数据页永远看不到**。
+   *
+   * 三个属性缺一不可：
+   * - `height: 100%` + `min-height: 0`：撑满宿主给的确定高度，且允许收缩到可滚动；
+   *   只写 overflow 而不限制高度，flex 子项仍会按内容撑开，滚不起来。
+   * - `overflow-y: auto`：面板自己滚。
+   * - `overscroll-behavior: contain`：滚到尽头不把滚动传给宿主，否则会把整页/侧栏
+   *   带着一起滚，视觉上像"面板在乱跳"。
+   */
+  height: 100%;
+  max-height: 100%;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+}
+
+/* 窄形态（侧栏 / 分屏）：收紧边距与间距，把纵向空间让给内容。 */
+.rg-panel[data-form='narrow'] {
+  --rg-gap: 12px;
+  padding: 14px 14px 24px;
+  font-size: var(--dsw-font-xs-13, 13px);
+}
+

@@ -9,7 +9,7 @@
 
 | 文件 | 触发 | 做什么 | 不做什么 |
 | --- | --- | --- | --- |
-| [`.github/workflows/ci.yml`](../../.github/workflows/ci.yml) | push `main`、PR、手动 | Node 22/24 双矩阵：`npm ci` → `lint` → `build` → `test`（102）→ `release-check` → 打包冒烟；`main` 上再产出一份可安装 tarball artifact（保留 30 天） | 不发布、不改版本、不建 Release |
+| [`.github/workflows/ci.yml`](../../.github/workflows/ci.yml) | push `main`、PR、手动 | Node 22/24 双矩阵：`npm ci` → `lint` → `build` → `test`（109）→ `release-check` → 打包冒烟；`main` 上再产出一份可安装 tarball artifact（保留 30 天） | 不发布、不改版本、不建 Release |
 | [`.github/workflows/release.yml`](../../.github/workflows/release.yml) | push `v*` tag、手动（默认 dry-run） | 同一套门 + `tag == package.version` 校验 → `npm publish --provenance` → 轮询 registry → 建 GitHub Release 并附 tarball | 不在 `main` 上自动发版；不覆盖已存在版本 |
 
 为什么只在 `windows-latest` 跑：README 明确写的是「Windows 真机实测，Linux / macOS 未验证」。
@@ -24,13 +24,13 @@ checkout v7 新增的「禁止 fork PR 的 `pull_request_target` / `workflow_run
 `push` / `pull_request` 触发面不相交。升级 action 主版本前先核对上述输入面，再让 `main` 的 CI 实跑验收。
 
 Host / Contract 层需要 `runtime/`（真实宿主清单与 harness 包）。托管 runner 上没有 DSH 桌面安装，
-所以流水线在测试前跑 `node scripts/ci-runtime.mjs`：从 npm 拉 `@deepseek-ai/dsh@0.3.0-rc.2`
-（公开包）解到 `runtime/dsh`，再装最小 harness（cordis / loader / app-boot / schemastery 等）
-并做扁平化 junction。**不是跳过 Host 层**——`npm test` 仍是完整的 102 个文件，包括故障注入。
+所以流水线在测试前跑 `node scripts/ci-runtime.mjs`：从 npm 拉 `@deepseek-ai/dsh@0.4.0-rc.2`
+（公开包）解到 `runtime/dsh`，再装最小 harness（cordis 4.3 / loader·include·group 1.3 / timer 1.4 / app-boot / schemastery 3.21 等）
+并做扁平化 junction。**不是跳过 Host 层**——`npm test` 仍是完整的分层测试（109 项），包括故障注入。
 升级宿主时改 `DSH_RUNTIME_VERSION`（以及 package.json 里对齐的 devDependencies）即可。
 
 `ci-runtime.mjs` 只装白名单：完整 `@deepseek-ai/dsh` 的依赖里有未发布包
-（如 `@deepseek-ai/dsh-llm-mock-server@0.3.0-rc.2`），直接 `npm install` 会 ETARGET。
+（历史上如 `@deepseek-ai/dsh-llm-mock-server@0.3.0-rc.2`），直接 `npm install` 会 ETARGET。
 
 为什么 CI 里还要跑 `release-check`：版本号在 `package.json` / `package-lock.json`（两处）/ `dsh-plugin.json` /
 `CHANGELOG.md` / README 兼容表共五个落点，历史上真的漂移过（TD-28、TD-46）。这条门把五个落点折成一次断言：

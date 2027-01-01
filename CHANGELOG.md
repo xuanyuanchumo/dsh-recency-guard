@@ -8,6 +8,59 @@
 `docs/agents/design.md` 的各版本章节里；自 0.20.0 起统一收拢到本文件，
 避免「三处版本叙述各说各话」。
 
+## [0.23.0] - 2027-01-01（DSH 0.4.0-rc.2 兼容基线与生命周期治理）
+
+本轮主题：**DSH 0.4.0-rc.2 兼容基线、锁与守护行残留自愈、样式按领域拆分**（治理 cycle-34）。
+继续不设 DSH 宿主版本上界（`engines.dsh >=0.2.1-rc.5`、`dsh-plugin.json.x-host-compat.policy=open-ended`）。
+
+### Added
+
+- **DSH 0.4 兼容声明**：`package.json.dsh.compatibility.dshReleases` 增加 `0.4.0-rc.2+`；
+  `dsh-plugin.json.x-host-compat.verified` 增加 `0.4.0-rc.2`；CI / Release 的
+  `DSH_RUNTIME_VERSION` 与 `scripts/ci-runtime.mjs` 默认运行时切到 `0.4.0-rc.2`，
+  契约门新增 0.4 声明与真实宿主满足性断言。
+- **锁残留自愈扩展**：`cleanStaleLocks` 除 `*.lock` 外识别 `.lock.takeover-<16hex>` 与
+  `.lockwrite.tmp`（5s 最小年龄、存活 PID 保留、死/空/非法 PID 清理）；分区索引写入
+  （`writePartitionIndex` / `writePartitionIndexLocked`）与 `apply()` 根目录路径都会先清理
+  陈旧锁，消除 `.recency-guard/` 根目录残留导致的启动 3s 超时降级。
+- **卸载残留守护行清理**：新增 `stripGuardedRowsFromText` / `removeGuardedRows` /
+  `cleanupGuardedRowsIfUninstalled`；`shutdown()` 在 profile 清单不再声明本插件（dependency
+  与 `dsh.profile.bundles` 均无）时，按顶层序列块剥离只属于本插件的多行/单行 `!!js` 守护行，
+  写入前经 YAML 校验、原子替换并回读复核；清单缺失/损坏时保守不动文件。新增
+  `tests/unit/guarded-row-cleanup.test.ts` 覆盖多行折叠表达式、用户行/注释保留与清单判定。
+
+### Fixed
+
+- **运行时夹具提取偏移（0.4 asar）**：`scripts/extract-runtime.mjs` 的 header 数据起点改为
+  `8 + headerPickleSize`（旧 `16 + headerSize` 少 2 字节，会把所有文件截坏）；脚本改为按
+  `import.meta.url` 定位仓库根、支持 `DSH_ASAR_PATH` 覆盖源路径、全量重建 `runtime/`、
+  校验越界/写入失败/manifest 解析并禁止吞错；0.4.0-rc.2 桌面 asar 实测提取 11880 文件。
+- **桌面 profile 历史残留**：`.recency-guard/` 根目录遗留的 `partitions.json.lock` 与
+  `.lock.takeover-*` 由新清理逻辑覆盖；卸载/重装后残留的 19 条旧守护表达式由卸载清理路径覆盖。
+
+### Changed
+
+- **样式按领域拆分**：删除 2060 行 `src/client/styles.css` 与 370 行 `src/client/styles.ts` 模板，
+  拆为 `src/client/styles/{base,controls,cards,details,graph,recovery,insights,graph-overlay}.css`
+  （单文件 67–453 行，均低于 500 行）及各同名 `.d.css.ts`；`styles.ts` 按原层叠顺序拼接
+  `PANEL_CSS` / `GRAPH_CSS`，构建产物与拆分前逐字符等价（已校验）；样式契约测试改为经
+  `tests/client/css-source.ts` 合并读取，并修正 `ruleBody` 按最终生效规则（最后一块）取值。
+- **纯函数/数据模块按职责拆分**：`risk-bayes.ts` 797 行拆为 `beta-distribution.ts`（304 行，纯 Beta
+  数值内核）+ `bayes-calibration.ts`（175 行，校准聚合）+ `risk-bayes.ts`（373 行，风险读数与
+  公开导出面，原导出全部 re-export 兼容）；`capability-specs.ts` 760 行拆为
+  `capability-specs-data.ts`（466 行，纯数据清单）+ `capability-specs.ts`（308 行，图构造/契约校验）；
+  `tool-render.ts` 820 行拆为 `tool-render-core.ts`（320 行）+ `tool-status-format.ts`（223 行）+
+  `tool-render-formatters.ts`（298 行），`tool-render.ts` 成为 31 行兼容 barrel。导入图无环、
+  `risk-bayes` / 渲染 / 能力契约 / 截断回归全部通过。剩余集成型大文件登记 **TD-68（部分关闭）**。
+- **依赖与测试基线升级**：`@deepseek-ai/dsh-atomic-write` 升到 `0.4.0-rc.2`；devDependencies
+  的 26 个 `@deepseek-ai/dsh-*` 升到 `0.4.0-rc.2`，cordis `4.3.0`、cordis-plugin 系列
+  loader/include/group `1.3.0`、timer `1.4.0`、schemastery `3.21.0`（新增显式 devDep
+  `@deepseek-ai/cordis-plugin-group`），`package-lock.json` 重建；`extract-runtime` 夹具
+  重建为真实 0.4.0-rc.2 运行时。
+- **文档基线同步**：README / docs/agents / CHANGELOG / 市场投稿标题版本统一到 `0.23.0`；
+  README 兼容表、CI 描述、`docs/agents/{README,api,design,tech-debt,verification,ci-cd}.md`
+  同步新代际、测试数（109/109）与 cycle-34 记录。
+
 ## [0.22.0] - 2026-12-26（已发布；npm `latest`，shasum `913bc031ef5b3ff6e760014f40165f20fdca6ad0`）
 
 本轮主题：**DSH 桌面端 GitHub 源码安装与热更新闭环**（审计 cycle-33）。在保持 DSH 宿主版本

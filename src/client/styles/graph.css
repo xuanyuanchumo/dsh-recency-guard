@@ -1,0 +1,410 @@
+/* ---------- 图谱 ---------- */
+
+.rg-graph {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  border: 1px solid var(--dsw-alias-border-l1);
+  border-radius: var(--dsw-radius-md, 12px);
+  background: var(--dsw-alias-bg-layer-1);
+  padding: 10px;
+  min-width: 0;
+}
+
+.rg-graph-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.rg-graph-zoom {
+  display: inline-flex;
+  gap: 4px;
+}
+
+.rg-graph-hint {
+  font-size: var(--dsw-font-xxxs-11, 11px);
+  color: var(--dsw-alias-label-tertiary, var(--dsw-alias-label-secondary));
+}
+
+.rg-graph-viewport {
+  position: relative;
+  overflow: hidden;
+  border-radius: var(--dsw-radius-sm, 8px);
+  background: var(--dsw-alias-bg-layer-2);
+  cursor: grab;
+  touch-action: none;
+}
+
+.rg-graph-viewport:active {
+  cursor: grabbing;
+}
+
+.rg-graph-viewport:focus-visible {
+  outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-alias-brand-primary);
+  outline-offset: 2px;
+}
+
+.rg-graph-node:focus-visible {
+  outline: none;
+}
+
+/* 键盘聚焦的节点必须能看见焦点（否则 Tab 走一圈不知道停在哪）。 */
+.rg-graph-node:focus-visible .rg-graph-node-bg {
+  stroke: var(--dsw-alias-brand-primary);
+  stroke-width: 3px;
+}
+
+.rg-graph-node-label {
+  fill: var(--dsw-alias-label-primary);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.rg-graph-node-detail {
+  fill: var(--dsw-alias-label-secondary);
+  font-size: 11px;
+}
+
+.rg-graph-column-title {
+  fill: var(--dsw-alias-label-secondary);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+/* 曲线边的语义标签（仅高亮边显示，避免噪声）。 */
+.rg-graph-edge-label {
+  fill: var(--dsw-alias-brand-primary);
+  font-size: 10px;
+  font-weight: 600;
+  pointer-events: none;
+}
+
+/* 节点布局过渡（v0.11.3）：切换布局/拖拽回弹时不再硬跳变。
+   transform 由 style 提供；拖动中的节点在组件里把 transition 置 none。 */
+.rg-graph-node {
+  transition: transform var(--rg-motion-medium) var(--rg-ease, ease);
+}
+
+/* 边的命中热区：透明宽描边只做点击目标，视觉不参与。 */
+.rg-edge-hit {
+  fill: none;
+  stroke: transparent;
+  stroke-width: 14;
+  pointer-events: stroke;
+  cursor: pointer;
+}
+
+/* 图例（类型过滤 chips，带计数）。 */
+.rg-graph-legend {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-left: 4px;
+}
+
+.rg-legend-chip {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border: 1px solid var(--dsw-alias-border-l2);
+  background: var(--dsw-alias-bg-layer-1);
+  color: var(--dsw-alias-label-primary);
+  border-radius: 999px;
+  padding: 2px 10px;
+  font: inherit;
+  font-size: var(--dsw-font-xxs-12, 12px);
+  cursor: pointer;
+  transition: background var(--rg-motion-fast) var(--rg-ease);
+}
+
+.rg-legend-chip:hover {
+  background: var(--dsw-alias-interactive-bg-hover, var(--dsw-alias-bg-layer-2));
+}
+
+.rg-legend-chip-off {
+  opacity: 0.45;
+  text-decoration: line-through;
+}
+
+.rg-legend-chip:focus-visible {
+  outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-alias-brand-primary);
+  outline-offset: 1px;
+}
+
+.rg-legend-count {
+  font-variant-numeric: tabular-nums;
+  color: var(--dsw-alias-label-tertiary, var(--dsw-alias-label-secondary));
+}
+
+/* 形状图例（v0.11）：图例里直接画节点形状 —— 形状是颜色之外的第二编码通道，
+   图例不展示它，色盲/灰度打印用户就永远不知道方框=呈现、三角=缺口。 */
+.rg-legend-shape {
+  width: 14px;
+  height: 14px;
+  flex: none;
+}
+
+/* 搜索遍历指示（v0.11）：第 n/m 个匹配，回车循环跳转时告诉用户位置。 */
+.rg-search-index {
+  font-size: var(--dsw-font-xxs-12, 12px);
+  font-variant-numeric: tabular-nums;
+  color: var(--dsw-alias-label-secondary);
+  white-space: nowrap;
+}
+
+/* 马尔可夫跨阶段去向徽标（v0.11）：`→ 崩溃 40%` 高危迁移必须一眼可见。 */
+.rg-markov-exits {
+  display: inline-flex;
+  gap: 4px;
+  margin-left: 6px;
+  flex-wrap: wrap;
+}
+
+.rg-chip-exit {
+  font-size: var(--dsw-font-xxs-12, 12px);
+  color: var(--dsw-alias-label-secondary);
+  border: 1px dashed var(--dsw-alias-border-l2);
+  background: transparent;
+  white-space: nowrap;
+}
+
+/* 图谱主体：视口 + 详情侧栏两栏（窄容器纵向堆叠）。 */
+.rg-graph-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+}
+
+@media (min-width: 960px) {
+  .rg-graph-body:has(.rg-graph-aside) {
+    grid-template-columns: minmax(0, 1fr) 260px;
+  }
+}
+
+.rg-graph-status {
+  display: flex;
+  align-items: center;
+  gap: 6px 14px;
+  flex-wrap: wrap;
+  font-size: var(--dsw-font-xxxs-11, 11px);
+  color: var(--dsw-alias-label-tertiary, var(--dsw-alias-label-secondary));
+}
+
+.rg-graph-zoom-label {
+  font-variant-numeric: tabular-nums;
+}
+
+.rg-graph-status-selected {
+  color: var(--dsw-alias-label-primary);
+}
+
+/* 悬停浮层：浮动卡片（唯一带阴影的表面）。 */
+.rg-graph-tooltip {
+  position: absolute;
+  z-index: 5;
+  transform: translate(-50%, -100%);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-width: 260px;
+  padding: 6px 8px;
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: var(--dsw-radius-sm, 8px);
+  background: var(--dsw-alias-bg-layer-1);
+  box-shadow: var(--dsw-shadow-lv3, var(--dsw-shadow-lv1, none));
+  pointer-events: none;
+}
+
+.rg-tooltip-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: var(--dsw-font-xxs-12, 12px);
+  font-weight: var(--dsw-font-xxs-strong-12, 600);
+  color: var(--dsw-alias-label-primary);
+}
+
+.rg-tooltip-meta,
+.rg-tooltip-detail {
+  font-size: var(--dsw-font-xxxs-11, 11px);
+  color: var(--dsw-alias-label-tertiary, var(--dsw-alias-label-secondary));
+  overflow-wrap: anywhere;
+}
+
+/* 图谱搜索框与结果下拉。 */
+.rg-graph-search {
+  position: relative;
+  display: inline-flex;
+}
+
+.rg-search-input {
+  min-height: var(--rg-control-h);
+  border: 1px solid var(--dsw-alias-border-l2);
+  background: var(--dsw-alias-bg-layer-1);
+  color: var(--dsw-alias-label-primary);
+  border-radius: var(--dsw-radius-sm, 8px);
+  padding: 2px 9px;
+  font: inherit;
+  font-size: var(--dsw-font-xxs-12, 12px);
+  min-width: 150px;
+}
+
+.rg-search-input:focus-visible {
+  outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-alias-brand-primary);
+  outline-offset: 1px;
+}
+
+.rg-search-input::placeholder {
+  color: var(--dsw-alias-label-tertiary, var(--dsw-alias-label-secondary));
+}
+
+.rg-search-results {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  z-index: 10;
+  margin: 0;
+  padding: 4px;
+  list-style: none;
+  min-width: 200px;
+  max-height: 220px;
+  overflow: auto;
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: var(--dsw-radius-sm, 8px);
+  background: var(--dsw-alias-bg-layer-1);
+  box-shadow: var(--dsw-shadow-lv3, var(--dsw-shadow-lv1, none));
+}
+
+.rg-search-results button {
+  appearance: none;
+  border: none;
+  background: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  padding: 5px 8px;
+  font: inherit;
+  font-size: var(--dsw-font-xxs-12, 12px);
+  color: var(--dsw-alias-label-primary);
+  cursor: pointer;
+  text-align: left;
+  border-radius: var(--dsw-radius-xs, 4px);
+}
+
+.rg-search-results button:hover {
+  background: var(--dsw-alias-interactive-bg-hover, var(--dsw-alias-bg-layer-2));
+}
+
+.rg-search-noresult {
+  padding: 5px 8px;
+  font-size: var(--dsw-font-xxs-12, 12px);
+  color: var(--dsw-alias-label-secondary);
+}
+
+/* 详情侧栏。 */
+.rg-graph-aside {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 14px;
+  border: 1px solid var(--dsw-alias-border-l1);
+  border-radius: var(--dsw-radius-md, 12px);
+  background: var(--dsw-alias-bg-layer-1);
+  min-width: 0;
+  align-self: start;
+}
+
+.rg-graph-aside-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.rg-graph-aside-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--dsw-font-s-14, 14px);
+}
+
+.rg-graph-aside-detail {
+  margin: 0;
+  font-size: var(--dsw-font-xxs-12, 12px);
+  color: var(--dsw-alias-label-secondary);
+}
+
+.rg-graph-aside-actions {
+  display: flex;
+  gap: 6px;
+}
+
+/* 邻居导航（详情侧栏）：上游/下游分组列表，点击即跳转定位。 */
+.rg-graph-neighbors {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  border-top: 1px solid var(--dsw-alias-border-l1);
+  padding-top: 8px;
+}
+
+.rg-graph-neighbor-title {
+  margin: 0;
+  display: flex;
+  align-items: center;
+  font-size: var(--dsw-font-xxs-12, 12px);
+  font-weight: var(--dsw-font-xxs-strong-12, 600);
+  color: var(--dsw-alias-label-secondary);
+}
+
+.rg-graph-neighbor-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.rg-graph-neighbor-link {
+  appearance: none;
+  border: none;
+  background: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  padding: 3px 6px;
+  font: inherit;
+  font-size: var(--dsw-font-xxs-12, 12px);
+  color: var(--dsw-alias-label-primary);
+  cursor: pointer;
+  text-align: left;
+  border-radius: var(--dsw-radius-xs, 4px);
+}
+
+.rg-graph-neighbor-link:hover {
+  background: var(--dsw-alias-interactive-bg-hover, var(--dsw-alias-bg-layer-2));
+}
+
+.rg-graph-neighbor-link:focus-visible {
+  outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-alias-brand-primary);
+  outline-offset: 1px;
+}
+
+/* 动效与偏好：尊重「减少动态效果」（前庭失调用户会因过渡不适）。 */
+@media (prefers-reduced-motion: reduce) {
+  .rg-panel *,
+  .rg-panel *::before,
+  .rg-panel *::after {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+  }
+}
+

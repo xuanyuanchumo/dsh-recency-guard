@@ -140,7 +140,7 @@ formatter 自己再拼一份。v0.7 重构 display 时漏掉摊平，宿主层�
 
 ## 6. 版本同步纪律（四锚点）
 
-**四个锚点必须同值**（当前 `0.22.0`）：
+**四个锚点必须同值**（当前 `0.23.0`）：
 
 | 锚点 | 位置 | 谁读它 |
 | --- | --- | --- |
@@ -174,10 +174,10 @@ formatter 自己再拼一份。v0.7 重构 display 时漏掉摊平，宿主层�
 ```bash
 node -e "const a=require('./package.json'),b=require('./dsh-plugin.json'),c=require('./package-lock.json'); console.log('pkg',a.version,'manifest',b.version,'lock',c.version,c.packages[''].version,a.version===b.version&&a.version===c.version&&a.version===c.packages[''].version?'OK':'MISMATCH')"
 node -e "const p=require('./package.json'),l=require('./package-lock.json').packages[''];const bad=[];if(p.engines?.dsh!==l.engines?.dsh)bad.push('engines.dsh');for(const k of Object.keys(p.peerDependencies??{}))if(p.peerDependencies[k]!==l.peerDependencies?.[k])bad.push(k);console.log(bad.length?'LOCK_COMPAT_MISMATCH '+bad.join(','):'LOCK_COMPAT_OK')"
-grep -n "0\.21\.0" README.md dsh-plugin.json docs/agents/api.md docs/agents/design.md docs/agents/architecture.md
+grep -n "0\.22\.0" README.md dsh-plugin.json docs/agents/api.md docs/agents/design.md docs/agents/architecture.md
 ```
 
-判据：四处全部命中 `0.22.0`；历史版本号（如 `v0.21.0`）只允许出现在"历史 / 复盘"语境里。
+判据：四处全部命中 `0.23.0`；历史版本号（如 `v0.22.0`）只允许出现在"历史 / 复盘"语境里。
 
 能力清单新增 exposed 能力时，`capability-specs.ts`、`api.md`、`capabilities.md`、README 能力表
 四处同步更新（漏一处，用户视角就等于没有这个能力）。
