@@ -1,4 +1,4 @@
-# 对外面 API（dsh-recency-guard v0.23.0）
+# 对外面 API（dsh-recency-guard v0.24.0）
 
 > 本文件里的路由 / 工具签名 / 配置项从 `src/host/surface/routes.ts`、
 > `src/host/surface/tool-registration.ts`、`src/host/capability/capability.ts`
@@ -644,18 +644,18 @@ metrics/capability/markov 为 null —— 那些是当前进程的状态机事�
 
 ## 4. 能力清单（对 Agent 的承诺）
 
-能力图见 `src/host/capability/capability-specs.ts`（**25 条能力，14 条对外暴露**）；
+能力图见 `src/host/capability/capability-specs.ts`（**29 条能力，18 条对外暴露**）；
 完整清单、生产/消费方向与双向比对口径见 [capabilities.md](./capabilities.md)。
 
-对外暴露名共四组：
+对外暴露名共五组：
 
-- **工具**：`recency_guard`（1 个注册名，**9 个 action**）；
+- **工具**：`recency_guard`（1 个注册名，**11 个 action**）；
 - **读路由**：`recency-guard.panel` / `recency-guard.graph` / `recency-guard.isolation` /
   `recency-guard.lifecycle` / `recency-guard.archives`；
 - **写路由**：`recency-guard.reset` / `recency-guard.reenable` /
   `recency-guard.restore` / `recency-guard.recover` / `recency-guard.reload`；
 - **面板席位**：`main`（keyed）+ `sidebar.panellist`（list），id 同为 `recency-guard`
-  （客户端注册，不在宿主名称空间里）。
+  （客户端注册，不在宿主名称空间里）；
 
 清单是投影：注册处为真相，契约测试双向比对（漏登 / 虚登都会响亮失败）。
 
@@ -681,3 +681,32 @@ npx @deepseek-ai/dsh@<ver> plugin --profile <profile> add file:/绝对路径/dsh
 （例如 `backupDir`）⇒ 插件加载失败并在宿主日志点名：
 `dsh-recency-guard config: unknown key(s) "backupDir"; accepted keys are …`。
 这是有意的：带着拼错的配置静默运行，比不运行更危险。`$` 前缀键（cordis 内部簿记）豁免。
+
+## 6. 知识库与运行时技能接口（v0.24.0）
+
+### 6.1 工具新增参数与 action
+
+| 参数 | 类型 | 适用 action | 说明 |
+| --- | --- | --- | --- |
+| `query` | string | `kb-search` | 检索词；空字符串或纯空白返回知识库目录；超过 200 字符报 `RG_KB_BAD_REQUEST` |
+| `file` | string | `kb-read` | 知识库相对文件名，必须来自 `kb-search` 返回的 `path` |
+| `line` | number | `kb-read` | 起始行号（1 起，默认 1，越界自动钳制到有效范围） |
+| `limit` | number | `kb-search` / `kb-read` | `kb-search` 命中数默认 5、最大 10；`kb-read` 行数默认 60、最大 200（history 仍为默认 40、最大 200） |
+
+`kb-search` 顶层字段：`query`、`hits[{path,title,summary,tags,score,line,text}]`、`total`、
+`totalDocs`、`docs[{path,title,summary,tags}]`、`truncated`。
+
+`kb-read` 顶层字段：`path`、`title`、`docSummary`、`startLine`、`endLine`、`totalLines`、
+`contentLines[{line,text}]`、`truncated`（`contentLines` / `docSummary` 避开 `ToolOutcome` 结构保留字段）。
+
+调用错误（抛异常，带错误码与补救）：`RG_KB_MISSING_QUERY`、`RG_KB_MISSING_FILE`。
+业务失败（`ok:false`，`error:{code,message}`）：`RG_KB_UNAVAILABLE`、`RG_KB_FILE_NOT_FOUND`、
+`RG_KB_BAD_REQUEST`。
+
+### 6.2 运行时技能注册
+
+- 技能名：`recency-guard-architecture`、`recency-guard-ops`（`SKILL_SURFACE.names`）。
+- 宿主 `skills` 服务存在时自动注册，注册字段：`name`、`description`、`whenToUse`、`source:'runtime'`、
+  `content`（占位符已替换）、`resourceBase:{kind:'directory', path: <kb 绝对路径正斜杠>}`。
+- 注册经 `ctx.inject(['skills'], child)` 可选子 fiber 与 `ctx.effect` 绑定；服务缺席零注册并写警告日志。
+- 知识库内容只读；不提供写入、执行或远端接口。

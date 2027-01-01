@@ -138,9 +138,25 @@ recency-guard (dsh-recency-guard): Error: cannot get property "configEditor" wit
 formatter 自己再拼一份。v0.7 重构 display 时漏掉摊平，宿主层测试立刻以
 `status.profile === undefined` 报出 —— 注释与实现漂移的典型，别再犯。
 
+## 5.4 知识库、技能与规模门（v0.24.0）
+
+- 知识库文档（`kb/*.md`）：中文文件名、不索引规范文档写 `index: false`；frontmatter 必填
+  `title` / `summary` / `tags` / `updated`；修改后必须执行 `npm run kb:build && npm run kb:check`。
+  详细规范见 [`kb/编写规范.md`](../../kb/编写规范.md)。
+- 技能文件（`skills/*.md`）：frontmatter 必填 `name` / `description` / `whenToUse`，`name` 为
+  kebab-case 且与文件名一致；新增/改名必须同步 `SKILL_SURFACE`、能力清单与契约测试。
+- 代码规模：新文件 >400 行失败、>300 行预警（`npm run check:boundaries`）；历史超长文件只在
+  `scripts/check-boundaries.mjs` 精确基线中放行，基线只减不增；禁止把新文件加入基线。
+- 行尾统一 LF（`.gitattributes` + `core.autocrlf=false`），`.cmd` 例外使用 CRLF；提交前避免
+  工具写回造成整文件 CRLF 假 diff。
+- 知识库工具读取必须走 `KbService` 白名单查询，不在调用层拼接文件路径；业务字段避开
+  `ToolOutcome` 保留字（`action` / `ok` / `summary` / `lines` / `data` / `display`）。
+- 验证链新增两步：`npm run build → npx tsc --noEmit → npm run lint → npm run kb:check →
+  npm run check:boundaries → npm test`。
+
 ## 6. 版本同步纪律（四锚点）
 
-**四个锚点必须同值**（当前 `0.23.0`）：
+**四个锚点必须同值**（当前 `0.24.0`）：
 
 | 锚点 | 位置 | 谁读它 |
 | --- | --- | --- |
@@ -177,7 +193,7 @@ node -e "const p=require('./package.json'),l=require('./package-lock.json').pack
 grep -n "0\.22\.0" README.md dsh-plugin.json docs/agents/api.md docs/agents/design.md docs/agents/architecture.md
 ```
 
-判据：四处全部命中 `0.23.0`；历史版本号（如 `v0.22.0`）只允许出现在"历史 / 复盘"语境里。
+判据：四处全部命中 `0.24.0`；历史版本号（如 `v0.23.0`）只允许出现在"历史 / 复盘"语境里。
 
 能力清单新增 exposed 能力时，`capability-specs.ts`、`api.md`、`capabilities.md`、README 能力表
 四处同步更新（漏一处，用户视角就等于没有这个能力）。

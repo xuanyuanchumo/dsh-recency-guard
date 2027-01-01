@@ -1,4 +1,4 @@
-# 能力清单与双向比对口径（v0.20.4）
+# 能力清单与双向比对口径（v0.24.0）
 
 > 本文回答三个问题：**这个插件对外承诺了哪些能力**、**每条能力在注册面/生产面/消费面的落点**、
 > **"清单没漏、注册没虚"这件事由谁证明**。
@@ -52,9 +52,20 @@ v0.16 新增的 `conflict-declarations.ts` / `conflict-findings.ts` / `conflict-
 `tests/contract/capability.test.ts` 仍以「注册 ⊃ 清单 / 清单 ⊃ 注册」两侧核对。
 **只有当对外名称 / action / 路由 / `hostServices` 变化时，才需要新增或改能力 id。**
 
+### 1.3 v0.24 知识库与运行时技能新增能力（cycle-35）
+
+| id | 为什么不是「实现拆分」 |
+| --- | --- |
+| `guard.observe.knowledge` | 惰性扫描 `kb/*.md` 并建立中文 BM25 索引（知识事实的生产者） |
+| `guard.tool.kb-search` | 独立工具 action `kb-search`，消费知识索引并返回带行号片段 |
+| `guard.tool.kb-read` | 独立工具 action `kb-read`，按白名单安全读取知识文件行窗口 |
+| `guard.present.skills` | 独立宿主服务暴露面 `skills`：注册 `recency-guard-architecture` / `recency-guard-ops`，服务缺席降级 |
+
+因此 `CAPABILITY_SPECS.length` 为 **29**；工具 action 为 **11** 个；新增技能注册面 2 个名称（`SKILL_SURFACE.names`）。
+
 ## 2. 对外暴露面（三个注册真值）
 
-### 2.1 工具：`recency_guard`（1 个注册名，9 个 action）
+### 2.1 工具：`recency_guard`（1 个注册名，11 个 action）
 
 注册真值：[`TOOL_SURFACE`](../../src/host/capability/capability.ts) →
 [`registerGuardTool`](../../src/host/surface/tool-registration.ts)。
@@ -70,8 +81,20 @@ v0.16 新增的 `conflict-declarations.ts` / `conflict-findings.ts` / `conflict-
 | `archive` | `guard.govern.reset` |
 | `archives` | `guard.govern.archive` |
 | `reload` | `guard.govern.reload` |
+| `kb-search` | `guard.tool.kb-search`（v0.24） |
+| `kb-read` | `guard.tool.kb-read`（v0.24） |
 
-### 2.2 路由：前缀 `/recency-guard/api`（10 条，读 5 + 写 5）
+### 2.2 运行时技能（2 个名称，宿主可选 `skills` 服务）
+
+注册真值：[`SKILL_SURFACE`](../../src/host/capability/capability.ts) + [`kb-skills.ts`](../../src/host/knowledge/kb-skills.ts) + `skills/*.md`。
+宿主有 `skills` 服务时通过 `ctx.inject` 子 fiber 注册并用 `ctx.effect` 绑定生命周期；服务缺席时零注册、只写降级日志。
+
+| 技能名 | 用途 | 文件 |
+| --- | --- | --- |
+| `recency-guard-architecture` | 源码修改、架构评审、契约与验证链导航 | [`skills/recency-guard-architecture.md`](../../skills/recency-guard-architecture.md) |
+| `recency-guard-ops` | 状态检查、恢复动作、安装审批与排障 | [`skills/recency-guard-ops.md`](../../skills/recency-guard-ops.md) |
+
+### 2.3 路由：前缀 `/recency-guard/api`（10 条，读 5 + 写 5）
 
 注册真值：[`ROUTE_SURFACE` / `ROUTE_PATHS`](../../src/host/surface/routes.ts)。
 路径是**字面量**，契约测试逐字核对；读路由只接受 GET、动作路由只接受 POST（非允许方法
@@ -90,7 +113,7 @@ v0.16 新增的 `conflict-declarations.ts` / `conflict-findings.ts` / `conflict-
 | POST | `/recency-guard/api/action/recover` | `recency-guard.recover` | `guard.recover.manual` |
 | POST | `/recency-guard/api/action/reload` | `recency-guard.reload` | `guard.govern.reload` |
 
-### 2.3 面板席位（2 个，客户端注册）
+### 2.4 面板席位（2 个，客户端注册）
 
 注册真值：[`client/index.ts`](../../src/client/index.ts) 的 `PANEL_ID = 'recency-guard'`：
 
@@ -101,7 +124,7 @@ v0.16 新增的 `conflict-declarations.ts` / `conflict-findings.ts` / `conflict-
 
 两者 id 必须一致，侧栏据此把图标与中央面板对应起来；不一致的症状是"点了图标没反应"。
 
-## 3. 25 条能力：生产 → 消费
+## 3. 29 条能力：生产 → 消费
 
 字段方向（写反过一次，已在 `capability.ts` 用命名钉死）：
 
@@ -135,9 +158,13 @@ v0.16 新增的 `conflict-declarations.ts` / `conflict-findings.ts` / `conflict-
 | `guard.tool.status` | metric | — | `recency_guard` | [`status-view.ts`](../../src/host/surface/status-view.ts)、[`tool-render.ts`](../../src/host/surface/tool-render.ts) | [`tool.test.ts`](../../tests/host/tool.test.ts)、[`unresolved-surfacing.test.ts`](../../tests/unit/unresolved-surfacing.test.ts) |
 | `guard.tool.history` | journal | — | `recency_guard` | [`tool-dispatch.ts`](../../src/host/surface/tool-dispatch.ts) | [`tool.test.ts`](../../tests/host/tool.test.ts) |
 | `guard.tool.backups` | backup | — | `recency_guard` | [`tool-dispatch.ts`](../../src/host/surface/tool-dispatch.ts) | [`versioned-backup.test.ts`](../../tests/unit/versioned-backup.test.ts) |
+| `guard.observe.knowledge` | knowledge | 两个知识工具 + 技能注册 | — | [`kb-service.ts`](../../src/host/knowledge/kb-service.ts)、[`kb-search.ts`](../../src/host/knowledge/kb-search.ts)、[`kb-parse.ts`](../../src/host/knowledge/kb-parse.ts) | [`knowledge.test.ts`](../../tests/unit/knowledge.test.ts) |
+| `guard.tool.kb-search` | knowledge | — | `recency_guard` / `kb-search` | [`kb-tool-actions.ts`](../../src/host/surface/kb-tool-actions.ts)、[`tool-render-kb.ts`](../../src/host/surface/tool-render-kb.ts) | [`knowledge-tool.test.ts`](../../tests/host/knowledge-tool.test.ts) |
+| `guard.tool.kb-read` | knowledge | — | `recency_guard` / `kb-read` | [`kb-read.ts`](../../src/host/knowledge/kb-read.ts)、[`kb-tool-actions.ts`](../../src/host/surface/kb-tool-actions.ts) | [`knowledge-tool.test.ts`](../../tests/host/knowledge-tool.test.ts)、[`knowledge.test.ts`](../../tests/unit/knowledge.test.ts) |
+| `guard.present.skills` | knowledge | 知识索引 | `recency-guard-architecture` / `recency-guard-ops` | [`kb-skills.ts`](../../src/host/knowledge/kb-skills.ts)、[`wire-knowledge.ts`](../../src/host/knowledge/wire-knowledge.ts) | [`knowledge.test.ts`](../../tests/contract/knowledge.test.ts) |
 
-统计口径：截至本文件落盘，**25 条能力**（以 `CAPABILITY_SPECS.length` 为准，新增能力必须同步本表），
-其中 **14 条对外暴露**（25 = 14 exposed + 11 内部）；**10 条路由 + 1 个工具名（9 个 action）+ 2 个面板席位** 构成注册面。
+统计口径：截至本文件落盘，**29 条能力**（以 `CAPABILITY_SPECS.length` 为准，新增能力必须同步本表），
+其中 **18 条对外暴露**（29 = 18 exposed + 11 内部）；**10 条路由 + 1 个工具名（11 个 action）+ 2 个运行时技能 + 2 个面板席位** 构成注册面。
 `tool.call.toolview` 是**客户端 bundle** 注册的席位（`clientExposedAs`），宿主注册表看不到，
 因此不参与宿主侧双向比对；它的存在由 `toolview-contract.test.ts` 单独证明。
 
@@ -151,6 +178,7 @@ v0.16 新增的 `conflict-declarations.ts` / `conflict-findings.ts` / `conflict-
 | 注册 ⊃ 清单 | 注册面上的 tool action / 路由暴露名必须被某个能力声明 | `action-not-declared` / `undeclared-registration` |
 | action 细化 | `exposedActions` 必须与 `TOOL_SURFACE.actions` 双向一致 | `action-not-registered` / `action-not-declared` |
 | 宿主依赖 | `hostServices` 与真实 `inject` 面双向一致 | `host-service-not-injected` / `host-service-not-declared` |
+| 技能面（v0.24） | 能力依赖 `skills` 服务时声明的技能名必须在 `SKILL_SURFACE`；技能面名称必须被能力声明 | `skill-not-registered` / `skill-not-declared` |
 
 另有连通性分析 [`CapabilityGraph.analyze()`](../../src/host/capability/capability.ts)：
 

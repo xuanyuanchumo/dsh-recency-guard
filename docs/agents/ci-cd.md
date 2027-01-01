@@ -9,8 +9,8 @@
 
 | 文件 | 触发 | 做什么 | 不做什么 |
 | --- | --- | --- | --- |
-| [`.github/workflows/ci.yml`](../../.github/workflows/ci.yml) | push `main`、PR、手动 | Node 22/24 双矩阵：`npm ci` → `lint` → `build` → `test`（109）→ `release-check` → 打包冒烟；`main` 上再产出一份可安装 tarball artifact（保留 30 天） | 不发布、不改版本、不建 Release |
-| [`.github/workflows/release.yml`](../../.github/workflows/release.yml) | push `v*` tag、手动（默认 dry-run） | 同一套门 + `tag == package.version` 校验 → `npm publish --provenance` → 轮询 registry → 建 GitHub Release 并附 tarball | 不在 `main` 上自动发版；不覆盖已存在版本 |
+| [`.github/workflows/ci.yml`](../../.github/workflows/ci.yml) | push `main`、PR、手动 | Node 22/24 双矩阵：`npm ci` → `lint` → `build` → `kb:check` → `check:boundaries` → `test`（112）→ `release-check` → 打包冒烟；`main` 上再产出一份可安装 tarball artifact（保留 30 天） | 不发布、不改版本、不建 Release |
+| [`.github/workflows/release.yml`](../../.github/workflows/release.yml) | push `v*` tag、手动（默认 dry-run） | 同一套门（含 `kb:check` 与 `check:boundaries`）+ `tag == package.version` 校验 → `npm publish --provenance` → 轮询 registry → 建 GitHub Release 并附 tarball | 不在 `main` 上自动发版；不覆盖已存在版本 |
 
 为什么只在 `windows-latest` 跑：README 明确写的是「Windows 真机实测，Linux / macOS 未验证」。
 用 ubuntu 跑绿会制造一个项目自己不敢承诺的平台结论；Node 22 对齐开发机、24 对齐宿主运行时（`v24.22.3`）。
@@ -26,7 +26,7 @@ checkout v7 新增的「禁止 fork PR 的 `pull_request_target` / `workflow_run
 Host / Contract 层需要 `runtime/`（真实宿主清单与 harness 包）。托管 runner 上没有 DSH 桌面安装，
 所以流水线在测试前跑 `node scripts/ci-runtime.mjs`：从 npm 拉 `@deepseek-ai/dsh@0.4.0-rc.2`
 （公开包）解到 `runtime/dsh`，再装最小 harness（cordis 4.3 / loader·include·group 1.3 / timer 1.4 / app-boot / schemastery 3.21 等）
-并做扁平化 junction。**不是跳过 Host 层**——`npm test` 仍是完整的分层测试（109 项），包括故障注入。
+并做扁平化 junction。**不是跳过 Host 层**——`npm test` 仍是完整的分层测试（112 项），包括故障注入。
 升级宿主时改 `DSH_RUNTIME_VERSION`（以及 package.json 里对齐的 devDependencies）即可。
 
 `ci-runtime.mjs` 只装白名单：完整 `@deepseek-ai/dsh` 的依赖里有未发布包

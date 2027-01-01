@@ -48,6 +48,12 @@ jobs:
       - name: 构建双产物
         run: npm run build
 
+      - name: 知识库与技能门禁
+        run: npm run kb:check
+
+      - name: 代码规模边界门
+        run: npm run check:boundaries
+
       - name: 真实宿主运行时（Host / Contract 层前置）
         run: node scripts/ci-runtime.mjs
         env:

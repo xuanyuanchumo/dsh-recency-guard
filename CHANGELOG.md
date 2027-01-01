@@ -8,6 +8,49 @@
 `docs/agents/design.md` 的各版本章节里；自 0.20.0 起统一收拢到本文件，
 避免「三处版本叙述各说各话」。
 
+## [0.24.0] - 2027-01-01
+
+本轮主题：**内置中文知识库、运行时专业技能与代码规模边界门**（治理 cycle-35）。
+继续不设 DSH 宿主版本上界（`engines.dsh >=0.2.1-rc.5`、`dsh-plugin.json.x-host-compat.policy=open-ended`）。
+
+### Added
+
+- **中文知识库 `kb/`**：10 篇索引文档（快速入门、架构总览、风险与恢复模型、可观测性指标、
+  数据与隔离、工具与路由、面板与图谱、安全与边界、排障指南、维护与发布）+ 不索引的编写规范；
+  配置 `index: false` 的文档说明作者规范。每篇带 title/summary/tags/updated frontmatter。
+- **知识库运行时（`src/host/knowledge/`）**：`kb-parse` / `kb-search` / `kb-read` / `kb-service` /
+  `kb-skills` / `wire-knowledge`。中文二元组 + ASCII 词分词，五字段 BM25（title 3 / summary 2.2 /
+  tags 2 / headings 1.6 / body 1）；目录指纹缓存、只在工具调用时惰性建索引；单文件 128 KiB、
+  64 篇、总量 512 KiB 上限；读取只按索引白名单查相对路径，拒绝绝对路径、`..`、反斜杠与符号链接；
+  读取窗口 1–200 行。
+- **工具 action 扩展**：`recency_guard` 新增 `kb-search`（空 query 列目录，limit 1–10）与
+  `kb-read`（file/line/limit），带 `query`/`file`/`line` schema 参数与展示标题；
+  调用错误用 `RG_KB_MISSING_QUERY` / `RG_KB_MISSING_FILE` + 补救提示；业务失败返回规范化
+  `ok:false`（`RG_KB_UNAVAILABLE` / `RG_KB_FILE_NOT_FOUND` / `RG_KB_BAD_REQUEST`），不抛给宿主框架；
+  `kb-read` 顶层使用 `contentLines` / `docSummary` 避免与 `ToolOutcome.lines` / `summary` 结构字段冲突。
+- **runtime skills `skills/`**：`recency-guard-architecture` 与 `recency-guard-ops`；宿主可选
+  `skills` 服务通过 `ctx.inject` 子 fiber 自动注册，使用 `ctx.effect` 绑定生命周期，支持
+  `{{KB_ROOT}}` / `{{PLUGIN_VERSION}}` 模板变量与 `resourceBase`；服务缺席、文件缺失或格式非法
+  均诚实降级并写警告日志，不影响守护与工具。
+- **能力模型扩展**：新增 `knowledge` 事实类型、`SKILL_SURFACE` 技能注册面与 4 条能力
+  （`guard.observe.knowledge` / `guard.tool.kb-search` / `guard.tool.kb-read` / `guard.present.skills`）；
+  能力清单 25→29 条、对外暴露 14→17 条、工具 action 9→11 个；`verifySurfaceAlignment` 增加
+  `skill-not-registered` / `skill-not-declared` 双向缺口并参与自检。
+- **知识治理门禁**：`scripts/kb-lib.mjs` / `kb-build.mjs` / `kb-check.mjs` 校验 frontmatter、
+  中文文件名、标题唯一、正文行数、禁止未完成标记、相对 Markdown 链接、技能 frontmatter 与
+  `SKILL_SURFACE` 三方一致、`kb/索引.json` 确定性同步；`scripts/check-boundaries.mjs` 对新代码
+  执行 400 行硬上限、300 行预警，26 个历史 >400 行文件纳入精确只减不增基线（TD-68）；
+  `.gitattributes` 统一 LF；CI 与 Release 接入门禁，`package.json.files` 纳入 `kb` 与 `skills`。
+
+### Tests / Docs
+
+- 新增 `tests/unit/knowledge.test.ts`（解析、分词、中文检索、安全读取、缓存自愈、技能加载与降级）、
+  `tests/host/knowledge-tool.test.ts`（action 分派、渲染、错误码、降级）、
+  `tests/contract/knowledge.test.ts`（门禁脚本、能力图与注册面对齐、包白名单）；
+  全量测试 109→112/112（Core 56 / Host 12 / Client 31 / Contract 13）。
+- 文档集同步：README、docs/agents（README/architecture/capabilities/api/design/conventions/
+  tech-debt/verification/ci-cd/update-guide）、market-submission 标题与版本锚点，版本 0.24.0。
+
 ## [0.23.0] - 2027-01-01（已发布；npm `latest`，shasum `f0aed0b35729bf094e3bf59322cf849b490ff73f`）
 
 本轮主题：**DSH 0.4.0-rc.2 兼容基线、锁与守护行残留自愈、样式按领域拆分**（治理 cycle-34）。

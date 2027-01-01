@@ -1,6 +1,8 @@
 import { renderOutcome, formatStatus, formatHistory, formatRecover, formatRestore, formatReenable, formatBackups, formatArchive, formatArchives, formatReload, type ToolOutcome } from './tool-render.ts'
 import type { Store, JournalEvent } from '../data/store.ts'
 import { auditEnvelope } from '../core/change-guard.ts'
+import type { KbQuerySurface } from '../knowledge/kb-types.ts'
+import { runKbRead, runKbSearch } from './kb-tool-actions.ts'
 
 /**
  * `recency_guard` 工具的 action 分派（v0.8.1 从 index.ts 抽出）。
@@ -29,10 +31,22 @@ export interface ToolDispatchDeps {
   /** 请求宿主热重载本插件（v0.20.0；同步编排，返回三态结果）。 */
   reloadSelf(force: boolean, reason: string): unknown
   store: Pick<Store, 'readJournal' | 'listBackupEntries' | 'listVersionedBackupBundles' | 'append'>
+  /** 知识库查询面（cycle-35）；缺席时 kb-* action 返回诚实降级提示。 */
+  kb?: KbQuerySurface
+}
+
+export interface ToolCallArgs {
+  bundle?: string
+  limit?: number
+  reason?: string
+  force?: boolean
+  query?: string
+  file?: string
+  line?: number
 }
 
 /** handler 统一签名：args 已由调用方按 action 收窄。 */
-type Handler = (deps: ToolDispatchDeps, args: { bundle?: string; limit?: number; reason?: string; force?: boolean }) => Promise<ToolOutcome>
+type Handler = (deps: ToolDispatchDeps, args: ToolCallArgs) => Promise<ToolOutcome>
 
 /** 会改变宿主状态的 action（v0.12 审计面）。
  *
@@ -127,6 +141,8 @@ export const TOOL_ACTIONS: Record<string, Handler> = {
   archive: async (deps, args) => formatArchive((await deps.archiveReset(args.reason?.trim() || '工具触发归档重置')) as never),
   archives: async (deps) => formatArchives((await deps.archives()) as never),
   reload: async (deps, args) => formatReload(deps.reloadSelf(args.force === true, args.reason?.trim() || '工具请求热重载') as never),
+  'kb-search': async (deps, args) => runKbSearch(deps.kb, args),
+  'kb-read': async (deps, args) => runKbRead(deps.kb, args),
 }
 
 /**
@@ -141,7 +157,7 @@ export const TOOL_ACTIONS: Record<string, Handler> = {
 export async function dispatchToolAction(
   deps: ToolDispatchDeps,
   action: string,
-  args: { bundle?: string; limit?: number; reason?: string; force?: boolean },
+  args: ToolCallArgs,
 ): Promise<ToolOutcome> {
   const handler = TOOL_ACTIONS[action]
   if (handler === undefined) throw usageError('unknownAction', `未知操作：${String(action)}`)

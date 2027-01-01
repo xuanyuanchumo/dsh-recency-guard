@@ -1,4 +1,4 @@
-# 架构与设计（dsh-recency-guard v0.23.0）
+# 架构与设计（dsh-recency-guard v0.24.0）
 
 > 版本说明：§0 记 v0.13 的三条设计纪律；§1–§15 是 0.7–0.12.1 的决策链与实测记录，
 > **原文保留**（标题里的历史版本号是事件编号，不是当前版本）。v0.14 / v0.15 的变更以
@@ -1711,3 +1711,63 @@ DSH 桌面端「从 Git 仓库安装」与 CLI `dsh plugin add github:...#<sha>`
 剩余集成型大文件（`GuardGraph.tsx` 1315、`GuardPanel.tsx` 869、`observability.ts` 841 等）登记
 TD-68（部分关闭）：它们以长组件/状态编排为主，拆分需配套浏览器回归，本轮不在缺少真机视觉
 验证预算时强行切分，以免引入行为回归。
+
+## 29. v0.24.0：内置中文知识库、运行时技能与边界门（cycle-35）
+
+### 29.1 为什么需要插件自带知识库与技能
+
+用户越来越常让模型直接维护或排障本插件。把架构、数学模型、数据布局、安全边界与排障流程
+只放在仓库 `docs/agents/`，模型每次都要从零读源码；把操作经验写死在系统提示又无法随包升级。
+v0.24 将「可检索、可阅读、可随包发布的专业知识」作为一等能力：
+
+- `kb/`：面向用户与模型的 10 篇中文文档 + 不索引的编写规范，用中文文件名便于模型与用户直读。
+- `tools`：`recency_guard` 新增 `kb-search` / `kb-read`，让任何加载本插件的会话都能查询。
+- `skills/`：两个运行时技能把「先查知识库再操作」的工作流注册到宿主 `skills` 服务。
+
+### 29.2 检索模型：中文二元组 + 五字段 BM25
+
+没有引入 embedding 或外部依赖：知识库只有约 40 KB 文本，确定性、可测试、离线可用比语义召回率重要。
+
+- 分词：中文连续串切成二元组（单字查询保留单字），ASCII/数字按小写词归一；查询去重且限 32 词。
+- 评分：对 title / summary / tags / headings / body 五个字段各自按 `k1=1.2, b=0.75` 计算 BM25，
+  字段权重 `3 / 2.2 / 2 / 1.6 / 1`；`idf = ln(1 + (N - df + 0.5) / (df + 0.5))`。
+- 片段：选词面命中最多的一行，围绕首次命中截断到 160 字符；无词面命中时回退到首个非空行作为定位锚点。
+- 确定性：排序按分数降序 → 路径码点序；同输入同结果，单测逐字比对。
+- 复杂度与资源上界：索引 O(总字符)，查询 O(词项 × 文档 × 字段)；文档数 ≤64、
+  单文件 ≤128 KiB、总量 ≤512 KiB，索引按目录指纹缓存，仅在工具调用时惰性构建。
+
+### 29.3 安全读取与工具契约
+
+- `kb-read` 不拼接文件系统路径：`file` 只作为 `docsByPath` 键查找；带 `/`、`\`、`..`、NUL
+  直接报 `RG_KB_FILE_NOT_FOUND`，目录扫描只接受直接普通 `.md` 文件且拒绝符号链接。
+- 输出边界：读取默认 60 行、1–200 行封顶；`kb-search` 默认 5 命中、1–10 封顶；超长查询报
+  `RG_KB_BAD_REQUEST`。
+- 业务失败返回 `ok:false` + `error:{code,message}`；缺参抛带 `RG_KB_MISSING_QUERY` /
+  `RG_KB_MISSING_FILE` 与「补救：」的调用错误，与既有工具错误词表一致。
+- `ToolOutcome` 的 `lines` / `summary` 是结构保留字段：`kb-read` 业务数据改用 `contentLines` /
+  `docSummary`，避免摊平时被覆盖（开发期单测捕获的真实缺口）。
+
+### 29.4 运行时技能注册与降级
+
+- `SKILL_SURFACE.names` 是技能注册真值；`kb-skills` 只注册其中声明的名称，frontmatter 必须含
+  `name`/`description`/`whenToUse`，`name` 匹配文件名；替换 `{{KB_ROOT}}`（正斜杠）与
+  `{{PLUGIN_VERSION}}`，并声明 `resourceBase={kind:'directory',path:kbRoot}`。
+- `index.ts` 用 `attachOptionalService(ctx, 'skills', ...)` 子 fiber 延迟挂载；注册调用包在
+  `ctx.effect` 中，子 fiber 销毁即卸载技能。服务缺席、技能目录缺失或单文件非法都只返回错误列表
+  并写警告日志，不影响崩溃守护与工具注册。
+- 能力模型新增 `knowledge` 事实、4 条能力与两个技能暴露名；`verifySurfaceAlignment` 增加
+  技能注册面双向校验与 `skill-not-registered` / `skill-not-declared` 两类缺口；`injectedServiceNames`
+  纳入 `skills` 后，宿主无该服务时自检会诚实显示服务缺口而不是伪装一致。
+
+### 29.5 知识治理与代码规模门
+
+- `scripts/kb-lib.mjs` 为 kb-build / kb-check 共享的零依赖解析与校验层；`kb/索引.json` 是
+  确定性生成物（路径、标题、摘要、标签、标题行号、行数、字符数、sha256），`kb:check` 同时校验
+  文档质量、技能契约、`SKILL_SURFACE` 三方一致与索引同步，并纳入 CI/Release 与契约测试。
+- `scripts/check-boundaries.mjs` 执行团队代码边界：新文件 >400 行失败、>300 行预警；对历史
+  超长文件建立**精确行数基线**（本轮全仓扫描纳入 26 个 >400 行文件，修复旧基线只登记 16 个
+  >500 行文件的遗漏），基线只减不增；`kb/`、`skills/` 与新增的 `src/host/knowledge/*`、
+  `surface/kb-tool-actions.ts`、`tool-render-kb.ts` 均低于 400 行。
+- `.gitattributes` 统一 LF（`.cmd` 例外），避免 Windows 编辑/工具写回导致整文件 CRLF 假 diff。
+- 知识库与技能实现严格遵守「不阻塞宿主主线程」：启动不读盘、无定时器、无文件句柄缓存；
+  索引构建仅由工具调用触发且有体积/数量硬上限。

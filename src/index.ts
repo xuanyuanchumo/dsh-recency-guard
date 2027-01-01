@@ -1,6 +1,7 @@
 import type { Context } from '@deepseek-ai/cordis'
 import { join } from 'node:path'
 import { LifecycleActions } from './host/guard/lifecycle-actions.ts'
+import { attachRuntimeSkills, createKnowledgeSurface } from './host/knowledge/wire-knowledge.ts'
 // schemastery 是**可选** peer：静态 import 会在缺失时让整个插件 require 崩，
 // 因此改由下方 `loadSchemastery()` 惰性解析 + 纯对象降级（v0.13 安装不崩修复）。
 import { computeBuildFreshness } from './host/core/build-freshness.ts'
@@ -322,6 +323,11 @@ export function apply(ctx: Context, config: Config) {
     }
   }
 
+  // 知识库服务按需惰性索引：apply 只记录根目录，不读盘、不启动定时器。
+  const kb = createKnowledgeSurface(selfPluginRoot())
+  // skills 是可选宿主服务：子 fiber 延迟挂载，缺席时知识库工具与守护照常工作。
+  attachOptionalService(ctx, 'skills', (source) => attachRuntimeSkills(ctx, source, (name) => guard.noteRegistered(name)))
+
   // configEditor 走**选择性注入**：缺席时只有这个子 fiber 是 pending，
   // 主插件照常工作（备份降级为「无备份」，不是「插件不加载」）。
   attachOptionalService(ctx, 'configEditor', (source) => guard.attachConfigEditor(source))
@@ -465,6 +471,7 @@ export function apply(ctx: Context, config: Config) {
     archives: () => guard.archives(),
     reloadSelf: (force, reason) => guard.reloadSelfNow(reason, 'recency_guard.reload', force),
     store,
+    kb,
   })
 
   // Loader 四件套走完：这一轮的「加载」步骤到此闭合（含耗时）。
@@ -499,7 +506,7 @@ function tryReadService(ctx: Context, name: string): unknown {
  * 现形（漏 inject 的能力会在自检里报 host-service-not-injected）。
  */
 function injectedServiceNames(ctx: Context): string[] {
-  const names = ['tools', 'pluginManager', 'profileContext', 'webServer', 'configEditor']
+  const names = ['tools', 'pluginManager', 'profileContext', 'webServer', 'configEditor', 'skills']
   return names.filter((name) => typeof tryReadService(ctx, name) !== 'undefined')
 }
 

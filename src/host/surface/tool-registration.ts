@@ -90,7 +90,9 @@ const TOOL_DESCRIPTION =
   'action=status 查看崩溃状态、嫌疑排名与自动关闭列表；action=history 查看安装更新日志；action=recover 立即按最近更新执行一次恢复关闭；' +
   'action=restore 重新启用被自动关闭的非嫌疑插件；action=reenable 手动重新启用某个插件；action=backups 列出配置备份；' +
   'action=archive 归档当前产物并重置（按最新事实重新开始）；action=archives 列出历史归档；' +
-  'action=reload 重新加载本插件产物（force=true 跳过「产物已过期/实例已最新」两类拒绝，仅供测试）。'
+  'action=reload 重新加载本插件产物（force=true 跳过「产物已过期/实例已最新」两类拒绝，仅供测试）；' +
+  'action=kb-search 检索内置知识库（query 为检索词，空串列出目录；limit 为命中上限 1–10）；' +
+  'action=kb-read 阅读知识库文件（file 必填，为 kb-search 返回的相对文件名；line 起始行；limit 行数 1–200）。'
 
 /**
  * 构造并注册守护工具。
@@ -113,9 +115,12 @@ export function registerGuardTool(tools: ToolRegistrar, deps: ToolDispatchDeps):
         description: '要执行的操作。',
       },
       bundle: { type: 'string', description: 'reenable 的目标插件名（包名）。' },
-      limit: { type: 'number', description: 'history 返回的事件条数，默认 40。' },
+      limit: { type: 'number', description: 'history 返回的事件条数（默认 40）；kb-search 命中上限（1–10）；kb-read 读取行数（1–200）。' },
       reason: { type: 'string', description: 'archive/reload 的原因（可选；reload 留账用）。' },
       force: { type: 'boolean', description: 'reload 跳过「产物已过期/实例已最新」两类拒绝（测试/演示用，生产不要传）。' },
+      query: { type: 'string', description: 'kb-search 的检索词；空字符串返回知识库目录。' },
+      file: { type: 'string', description: 'kb-read 要阅读的知识库相对文件名（必须来自 kb-search 返回的 path）。' },
+      line: { type: 'number', description: 'kb-read 起始行号（1 起，默认 1）。' },
     },
     // 规范输出：模型消费结构化事实；人读文本由 output.render 投影
     // （会话里的命令窗口显示的就是它，而不是满屏转义的 JSON）。
@@ -153,6 +158,9 @@ export function registerGuardTool(tools: ToolRegistrar, deps: ToolDispatchDeps):
         // force 必须在 execute 层透传：schema 声明了但 execute 丢掉时，
         // reload 永远走保守拒绝分支（TD 修复前实测）。
         force: args.force === true,
+        query: asString(args.query),
+        file: asString(args.file),
+        line: asNumber(args.line),
       })
     },
   }
