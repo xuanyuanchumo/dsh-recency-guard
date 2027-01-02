@@ -1,71 +1,29 @@
 /**
- * 预防性健康指标（RQ3「信号更早」）—— v0.13 cycle-12 从 observability.ts
- * 拆出：「一个数学模型一个文件」的复杂度纪律（同 control-band.ts / survival.ts
- * / markov.ts 的既定惯例，见 observability.ts 末段的拆分说明）。
+ * 预防性健康指标（RQ3「信号更早」，cycle-12 自 observability.ts 拆出；
+ * cycle-36 起直接依赖 core/metric 与 series-stats，不再绕道聚合文件）。
  *
- * ## 定位
+ * 07 §4 的 E3.1 / E3.2：在**崩溃之前**就给出读数（插件加载耗时是否变慢、
+ * 配置是否正在被频繁改动）。三条硬纪律（§4.3，写进契约而非口号）：
+ * 1. **只预警，不行动**：全部纯函数，不读盘/写盘/取时间/碰状态机；预警是
+ *    `Metric`，确认是状态机的 `deciding`，类型层面就是两回事。
+ * 2. **样本不足不预警**：返回 `defined:false` + `value:null`，绝不给 0 冒充正常。
+ * 3. **参数要有来历**：每个常数在注释里写明出处，不拍脑袋。
  *
- * 07 §4 的 E3.1 / E3.2：目标是**在崩溃之前**就有读数（插件加载耗时是否变慢、
- * 配置是否正在被频繁改动），而不是等崩溃发生后再归因。
- *
- * ## 不夸大的三条硬纪律（07 §4.3，写进函数契约而非口号）
- *
- * 1. **只预警，不行动**。本文件全部是纯函数：不读盘、不写盘、不取时间、不碰
- *    生命周期状态机，也不调用任何决策/关闭逻辑 —— 除返回值外零副作用。
- *    是否真的动手，由 RQ1/RQ2 的取证流程另行决定。预警是 `Metric`，确认是
- *    状态机的 `deciding`，两者在类型层面就是不同的东西，不得互相冒充。
- * 2. **样本不足不预警**。样本不够时返回 `defined:false` + `value:null`，
- *    既不给 0 也不给「看起来正常」的读数：把「没有数据」渲染成绿灯，正是
- *    本项目最忌讳的假绿。
- * 3. **参数要有来历**。每个常数都在注释里写明出处（控制图标准教材 /
- *    NIST-SEMATECH 手册 / Page 1954 的 ARL 表），不拍脑袋。
- *
- * ## 接线说明
- *
- * 这两个读数是**并行读数**：本文件只负责算、不负责接。`MetricsSnapshot`
- * 要收纳它们，得先有「加载耗时」与「变更时刻」两类采集面（07 §4.4 把预警
- * 维度放在 lifecycle/alerting 一侧），那属于另一处改动 —— 私自扩容快照会让
- * 契约测试与面板同时失效。
- *
- * 依赖面：只依赖 observability 的读数原语（Metric / MetricMeta / 两个构造器 /
- * sampleConfidence / round4 / median / medianAbsoluteDeviation / quantile /
- * ewmaLevel / **ewmaAlpha**），不反向依赖任何上层模块。
+ * 接线说明：这两个读数是**并行读数**，只负责算、不负责接 —— `MetricsSnapshot`
+ * 要收纳它们需先有「加载耗时」「变更时刻」两类采集面（07 §4.4 在 lifecycle/
+ * alerting 一侧），私自扩容快照会让契约测试与面板同时失效。
  */
 import {
   definedMetric,
-  ewmaAlpha,
-  ewmaLevel,
-  median,
-  medianAbsoluteDeviation,
-  quantile,
   round4,
   sampleConfidence,
   undefinedMetric,
   type Metric,
   type MetricMeta,
-} from './observability.ts'
+} from '../core/metric.ts'
+import { ewmaAlpha, ewmaLevel, median, medianAbsoluteDeviation, quantile } from './series-stats.ts'
 
 // ═════════════════ RQ3 · 预防性健康指标（只预警，不行动）═════════════════
-//
-// 下面两个模型是 07 §4（RQ3「信号更早」）的落地：目标是**在崩溃之前**就有
-// 读数（E3.1 加载耗时 / E3.2 配置变更频率），而不是等崩溃发生后再归因。
-// §4.3「不夸大」三条纪律在这里是**契约**而非口号：
-//
-// 1. **只预警，不行动**。两函数都是纯函数：不读盘、不写盘、不取时间、不碰
-//    生命周期状态机，也不调用任何决策/关闭逻辑 —— 除返回值外零副作用。
-//    是否真的动手，由 RQ1/RQ2 的取证流程另行决定。预警是 `Metric`，确认是
-//    状态机的 `deciding`，两者在类型层面就是不同的东西，不得互相冒充。
-// 2. **样本不足不预警**。样本不够时返回 `defined:false` + `value:null`，
-//    既不给 0 也不给「看起来正常」的读数：把「没有数据」渲染成绿灯，正是
-//    本项目最忌讳的假绿。
-// 3. **参数要有来历**。每个常数都在注释里写明出处（控制图标准教材 /
-//    NIST-SEMATECH 手册 / 项目既有约定），不拍脑袋。
-//
-// 接线说明：这两个读数是**并行读数**，本文件只负责算、不负责接。
-// `MetricsSnapshot` 要收纳它们，得先有「加载耗时」与「变更时刻」两类采集面
-// （07 §4.4 把预警维度放在 lifecycle/alerting 一侧），那属于另一处改动，
-// 不在本次追加导出范围内 —— 私自扩容快照会让契约测试与面板同时失效。
-
 /** MAD → 正态 σ 的一致性常数 1/Φ⁻¹(0.75) = 1.4826（NIST/SEMATECH e-Handbook §1.3.5.6）。 */
 const MAD_TO_SIGMA = 1.4826
 

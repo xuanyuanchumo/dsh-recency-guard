@@ -153,7 +153,7 @@
   },
   "diagnostics": {
     "title": "Diagnostics",
-    "hint": "Host & plugin version facts + feedback entry",
+    "hint": "Host & plugin version facts + build freshness",
     "pluginVersion": "Plugin version",
     "hostVersion": "Host version",
     "platform": "Runtime",
@@ -176,6 +176,20 @@
     "journalTorn": "{n} lines unreadable (kept on disk; heal on rotation)",
     "integrity": "Persisted-file integrity",
     "integrityDamaged": "Corruption detected: {files} (a .corrupt copy was kept)"
+  },
+  "github": {
+    "ariaLabel": "GitHub repository info and links",
+    "linksLabel": "GitHub links",
+    "repo": "Repository",
+    "issues": "Issues",
+    "releases": "Releases",
+    "changelog": "Changelog",
+    "docs": "Docs",
+    "tagline": "Crash recovery guard for DSH plugins · Stars, issues and PRs welcome",
+    "version": "v{version}",
+    "versionTitle": "Currently installed plugin version",
+    "unknownVersion": "Version unknown",
+    "externalHint": "Opens in a new tab"
   },
   "trend": {
     "worsening": "worsening",

@@ -153,7 +153,7 @@
   },
   "diagnostics": {
     "title": "系统诊断",
-    "hint": "宿主与插件的版本事实 + 反馈入口",
+    "hint": "宿主与插件的版本事实 + 产物新鲜度",
     "pluginVersion": "插件版本",
     "hostVersion": "宿主版本",
     "platform": "运行环境",
@@ -176,6 +176,20 @@
     "journalTorn": "{n} 行读不出（已保留在盘上，轮转时自然愈合）",
     "integrity": "持久化文件完整性",
     "integrityDamaged": "检测到损坏：{files}（现场已保留 .corrupt 副本）"
+  },
+  "github": {
+    "ariaLabel": "GitHub 仓库信息与链接",
+    "linksLabel": "GitHub 跳转链接",
+    "repo": "仓库主页",
+    "issues": "问题反馈",
+    "releases": "发行版",
+    "changelog": "更新日志",
+    "docs": "使用文档",
+    "tagline": "DSH 插件崩溃恢复守护 · 欢迎 Star、Issue 与 PR",
+    "version": "v{version}",
+    "versionTitle": "当前安装的插件版本",
+    "unknownVersion": "版本未知",
+    "externalHint": "在新标签页打开"
   },
   "trend": {
     "worsening": "恶化中",

@@ -26,8 +26,7 @@ const GRANDFATHERED = new Map([
   ['src/client/graph/GuardGraph.tsx', 1316],
   ['src/client/graph/graph-interaction.ts', 433],
   ['src/client/graph/graph-model.ts', 575],
-  ['src/client/graph/viewport.ts', 594],
-  ['src/client/panel/GuardPanel.tsx', 870],
+  ['src/client/panel/GuardPanel.tsx', 695],
   ['src/client/panel/panel-cards-decisions.tsx', 433],
   ['src/client/styles/details.css', 454],
   ['src/client/styles/graph.css', 411],
@@ -40,13 +39,10 @@ const GRANDFATHERED = new Map([
   ['src/host/guard/lifecycle-actions.ts', 675],
   ['src/host/guard/recency-facts.ts', 404],
   ['src/host/guard/recovery-policy.ts', 522],
-  ['src/host/observe/observability.ts', 842],
   ['src/host/observe/observations.ts', 451],
-  ['src/host/observe/preventive.ts', 431],
   ['src/host/risk/risk-calibration.ts', 687],
   ['src/host/surface/routes.ts', 527],
   ['src/host/surface/snapshot.ts', 702],
-  ['src/host/surface/tool-text.ts', 502],
   ['src/index.ts', 538],
 ])
 

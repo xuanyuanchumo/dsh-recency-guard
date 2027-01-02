@@ -194,6 +194,31 @@ function main() {
     check('default budget ends with no-error (not cap)', solved.terminatedBy === 'no-error', solved.terminatedBy)
   }
 
+  console.log('\n== 受保护联动者：候选不可选，顺延下一个（cycle-36） ==')
+  {
+    // suspect 是 error finding 的目标，但受保护的 official-ux 依赖它：
+    // 关掉 suspect 会让 official-ux 在 import 处抛错 —— 不是「治好了」，
+    // 只是把崩溃换了个受害者。该候选必须被挡住，残余如实进 unresolved。
+    const plugins = [
+      candidate('suspect', { index: 0 }),
+      candidate('official-ux', { protected: true, index: 1, dependencies: ['suspect'] }),
+    ]
+    const blocked = planQuarantine(plugins, [finding('duplicate-service', ['suspect', 'official-ux'])])
+    check('protected dependent blocks the candidate', blocked.quarantine.length === 0, blocked.quarantine)
+    check('blocked plan terminates with no-candidate', blocked.terminatedBy === 'no-candidate', blocked.terminatedBy)
+    check('blocked plan reports the residual as unresolved', blocked.unresolved.length === 1, blocked.unresolved)
+
+    // 顺延：排序靠前的候选被受保护联动者挡住时，选下一个可行动候选。
+    const fallback = [
+      candidate('blocked', { declared: true, index: 0 }),
+      candidate('safe', { declared: true, index: 1 }),
+      candidate('official', { protected: true, dependencies: ['blocked'], index: 2 }),
+    ]
+    const plan = planQuarantine(fallback, [finding('duplicate-service', ['blocked', 'safe'])])
+    check('blocked candidate is skipped in favour of the next one', JSON.stringify(plan.quarantine) === '["safe"]', plan.quarantine)
+    check('fallback plan resolves the error', plan.terminatedBy === 'no-error', plan.terminatedBy)
+  }
+
   console.log(failures === 0 ? '\nALL PASS\n' : `\n${failures} FAILURES\n`)
 }
 

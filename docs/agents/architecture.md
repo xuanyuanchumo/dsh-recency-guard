@@ -1,4 +1,4 @@
-# 架构与功能域划分（v0.24.0）
+# 架构与功能域划分（v0.25.0）
 
 > 本文回答一件事：**`src/` 为什么这样分**。
 > 它不是目录说明书，而是「每条边界在防哪种缺陷」的论证。
@@ -47,6 +47,8 @@ src/
 │   │                            #     → index.ts 的空壳 Guard（Loader 四件套留包根）
 │   │                            #   + AutoRestoreScheduler（cycle-32：延后恢复单句柄幂等调度，dispose 关闸）
 │   ├── observe/                 #   观测与数学模型：指标、生存分析、控制带、预防性预警、转移矩阵、共现
+│   │                            #     （v0.25：observability.ts 为门面，拆出 series-stats 基础统计 /
+│   │                            #       interval-models 间隔与变点模型 / risk-ranking 风险分级排序）
 │   ├── risk/                    #   风险与归因：新近性、贝叶斯并行读数、误伤校准
 │   ├── capability/              #   能力模型与图谱（产出方；v0.20：节点带 domain 域段）
 │   ├── knowledge/               #   中文知识库与运行时技能（v0.24）：frontmatter 解析、BM25 检索、
@@ -54,14 +56,18 @@ src/
 │   └── surface/                 #   对外面：工具注册/分派/渲染、路由、状态投影、面板快照、预防性投影
 │                                #     + guard-views（cycle-21：Guard 继承链的只读投影层，视图域归 surface）
 │                                #     + route-method（cycle-32：读/写路由统一的 HTTP 方法守卫叶子模块）
+│                                #     + tool-text-sanitize（v0.25：ANSI/控制字符/行首与 Markdown 转义原语）
 ├── client/                      # 只在浏览器运行（禁止 node:*，禁止 import host）
 │   ├── panel/                   #   面板：容器、卡片、洞察、投影、可空视图、错误边界、自适应轮询
 │   │                            #     （cycle-22：PanelCards 拆为 panel-cards-{format,core,risk,decisions,calibration}；
 │   │                            #       panel-model 拆为 panel-{format,stage,metrics,decisions,partition}，
 │   │                            #       原文件留纯 re-export 桶，消费方零改动）
 │   │                            #     + 在途世代守卫（epoch-guard，v0.19）
+│   │                            #     + 置顶 GitHub 信息卡（GitHubCard + 纯模型 github-card-model，v0.25）
+│   │                            #     + 卡片网格 PanelCardGrid（v0.25 从 GuardPanel 拆出）
 │   ├── graph/                   #   图谱：渲染、模型、分析、小地图、视口、交互/布局/调色
 │   │                            #     （v0.20：功能域第四过滤维度 hiddenDomains + 域图例）
+│   │                            #     （v0.25：几何纯函数拆入 graph-geometry，viewport 只留视口变换）
 │   ├── toolview/                #   命令窗口终端卡（v0.19）：tool.call.toolview 席位注册
 │   │                            #     + 卡片渲染 + 零 React 依赖的抽取层
 │   ├── api/                     #   客户端取数的唯一出口
@@ -87,7 +93,7 @@ adapter 收口层有真实消费方。这与 client/host 边界测试是同一�
 | [`../../dsh-plugin.json`](../../dsh-plugin.json) | 社区 manifest 生态（draft v0.15） | `facets.host.entry` / `requires.contracts` / `permissions` / `contributes`（工具、面板席位、路由） |
 
 两者**不是**替换关系：`package.json` 是安装契约，`dsh-plugin.json` 是可审计的能力与权限声明。
-版本必须同源（`0.24.0`），且 `dsh-plugin.json` 里每个字段都要能在代码里 grep 到依据——
+版本必须同源（`0.25.0`），且 `dsh-plugin.json` 里每个字段都要能在代码里 grep 到依据——
 写不出依据的字段宁可删掉，也不编。v0.20.3 起 `dsh-plugin.json` 的 `x-routes` / 工具名 /
 面板 id 由 `tests/contract/capability.test.ts` 与真实注册面逐条比对，清单漂移会直接红。
 
@@ -110,6 +116,21 @@ adapter 收口层有真实消费方。这与 client/host 边界测试是同一�
 - `surface/tool-render-kb.ts` 与 `kb-tool-actions.ts` 独立于既有渲染/分派主体，避免主文件继续膨胀。
 - 知识库 `kb/*.md` 与技能 `skills/*.md` 随 `package.json.files` 发布；`scripts/kb-lib.mjs` 是
   构建与门禁共享库，门禁只依赖 Node 内置模块，可在 `npm ci` 之前运行。
+
+### 前端重设计与模块拆分（v0.25.0）
+
+- **置顶 GitHub 卡片**（`client/panel/`）：`github-card-model.ts` 是零依赖纯模型（URL 白名单
+  `parseGitHubRepo` / `safeGitHubUrl`、`githubCardOf` 生成 5 个链接），`GitHubCard.tsx` 只做展示，
+  不直接解析地址；样式独立成 `styles/github-card.css` 域并在 `styles.ts` 的 `PANEL_CSS` 里排第三
+  （base → controls → githubCard → cards → …）。诊断卡（`InsightCards.tsx`）不再重复反馈入口。
+- **观测域拆分**：`series-stats.ts`（基础统计，无业务依赖）← `interval-models.ts`（间隔/趋势/变点/压力）
+  与 `risk-ranking.ts`（分级排序）；`observability.ts` 只保留 Observation、四个比率指标、`computeMetrics`、
+  `trendMetric` 并 re-export 全部旧符号；`preventive.ts` 直连 `core/metric.ts` + `series-stats.ts`。
+- **文本域拆分**：`tool-text-sanitize.ts` 是防注入原语叶子（仅依赖内置能力），`tool-text.ts` 保留宽度、
+  折行、有界列表与路径/时间投影并 re-export 原语。
+- **图谱域拆分**：`graph-geometry.ts` 是无状态几何纯函数（命中网格、裁剪、曲线/平行边路径、节点匹配、
+  检索摘要），`viewport.ts` 只 `import type { Point }` 做视口变换并 re-export，无值依赖环。
+- 拆分后 `check-boundaries` 历史基线 26 → 22 条（精确行数，只减不增）。
 
 ## 3. 每条边界在防什么（不是装饰）
 

@@ -19,6 +19,15 @@
  * 位数纪律：派生量的**显示位数**按样本量降级（见 `displayDigits`），
  * 内部值统一 4 位小数只为可逐字节比对 —— 位数不得超出样本能支撑的分辨率。
  *
+ * ## 模块边界（cycle-36 拆分：842 → 4 个领域文件）
+ *
+ * - `series-stats.ts`：序列原语（RingBuffer / 分位数 / EWMA）—— 无模型依赖。
+ * - `interval-models.ts`：间隔统计、EWMA 趋势、CUSUM 变点、崩溃压力。
+ * - `risk-ranking.ts`：加权风险分 → 队列内百分位（hazardIndex）。
+ * - 本文件：比率指标（crashRate / meanRecoveryTime / detectionRate / isolationPurity）
+ *   与快照聚合（computeMetrics / trendMetric），并**re-export** 上述模块的
+ *   全部公开符号，既有调用方的 import 路径不变。
+ *
  * ## 模型清单（定义式 / 假设 / 失效条件 / 复杂度）
  *
  * | 模型 | 定义式 | 假设 | 失效条件 | 复杂度 |
@@ -33,18 +42,10 @@
  * | `crashTrend`（lifecycle） | 间隔序列对序号的最小二乘斜率 | 间隔线性变化 | 间隔数 < 2 ⇒ slope 记 0（此处用 `trendMetric` 包装为不可判定） | O(n) |
  *
  * 数据结构与算法的选型（都要说明复杂度，否则下一个维护者会「优化」错方向）：
- * - **分位数**：精确排序 + 线性插值 O(n log n)。不用 P² 算法：P² 是为
- *   「流式、n 很大、内存受限」设计的近似算法，本模块 n 通常 ≤ 50，
- *   精确值更可审计（契约测试要逐字节比对）。
- * - **环形缓冲** `RingBuffer`：push O(1) 摊销、只保留最近 W 条，O(W) 内存。
- *   用于「只关心最近 W 个间隔」的窗口统计。
- * - **Top-K 嫌疑排序**：`rankHazards` 用**全量排序** O(n log n)，不用
- *   n log k 的堆 —— 面板要逐行显示**完整**排名，堆只给出前 k 个，
- *   还得再排一次；n ≤ 100 时全量排序更快且保序稳定。
- *   插件规模真的上千时，再换成「大小为 k 的最小堆」，届时复杂度是 O(n log k)。
+ * - 精确分位数 / 环形缓冲 / Top-K 排序的取舍见 `series-stats.ts` 与 `risk-ranking.ts` 头注。
  */
 
-import { crashTrend, riskScore, type RiskInput, type TrendResult } from '../core/lifecycle.ts'
+import { crashTrend, type TrendResult } from '../core/lifecycle.ts'
 import { intervalSurvival, type SurvivalFit } from './survival.ts'
 import { controlBand, type ControlBand } from './control-band.ts'
 import {
@@ -57,10 +58,13 @@ import {
   crashSeries,
 } from '../core/metric.ts'
 import type { CrashSeries, Metric, MetricMeta } from '../core/metric.ts'
+import { crashIntervalStats, intervalTrend, cusumChangePoint, crashPressure } from './interval-models.ts'
+import type { IntervalStats, IntervalTrend, ChangePoint } from './interval-models.ts'
 
-// re-export（v0.15 拆环）：契约与数值原语已下沉到 core/metric。
-// 保留 re-export 让既有调用方（preventive、测试、client 侧类型）不必全量改 import；
-// 而 survival / control-band 直接依赖 core/metric ⇒ 不再反向依赖本文件，环已断。
+// re-export（v0.15 拆环 + cycle-36 领域拆分）：契约、序列原语、间隔模型与风险排名
+// 已分别下沉到 core/metric、series-stats、interval-models、risk-ranking。
+// 保留 re-export 让既有调用方（preventive、snapshot、测试、client 侧类型）不必全量改 import；
+// survival / control-band 直接依赖 core/metric 与 series-stats ⇒ 不存在值依赖环。
 //
 // **类型与值分开导出**：把接口名写进普通 export 块会被 tsx/esbuild 当成运行时值，
 // import 方拿到 "does not provide an export named 'Metric'"（前一次尝试实测踩到）。
@@ -74,7 +78,11 @@ export {
   crashSeries,
 }
 export type { CrashSeries, Metric, MetricMeta }
-
+export { RingBuffer, tailWindow, median, medianAbsoluteDeviation, quantile, ewma, ewmaLevel, ewmaAlpha } from './series-stats.ts'
+export { crashIntervalStats, intervalTrend, cusumChangePoint, crashPressure }
+export type { IntervalStats, IntervalTrend, ChangePoint }
+export { rankHazards, rankRisks, describeRisk } from './risk-ranking.ts'
+export type { HazardTier, RankedRisk } from './risk-ranking.ts'
 
 export interface Observation {
   /** 启动时刻。 */
@@ -188,557 +196,11 @@ export function isolationPurity(
   })
 }
 
-// ─────────────────────────── 序列基础设施 ───────────────────────────
+// 控制带（休哈特）已拆到 control-band.ts；生存分析已拆到 survival.ts；
+// 间隔模型已拆到 interval-models.ts；危险度标度已拆到 risk-ranking.ts ——
+// 复杂度预算按文件计分，把「一个数学模型一个文件」当作拆分粒度。
 
-export class RingBuffer<T> {
-  readonly capacity: number
-  private readonly slots: Array<T | undefined>
-  private next = 0
-  private filled = 0
-
-  constructor(capacity: number) {
-    const size = Number.isFinite(capacity) ? Math.floor(capacity) : 1
-    this.capacity = Math.max(1, size)
-    this.slots = new Array<T | undefined>(this.capacity)
-  }
-
-  /** 当前元素数。 */
-  get size(): number {
-    return this.filled
-  }
-
-  /** 写入一个元素，超出容量时覆盖最旧的一个。O(1)。 */
-  push(value: T): void {
-    this.slots[this.next] = value
-    this.next = (this.next + 1) % this.capacity
-    if (this.filled < this.capacity) this.filled += 1
-  }
-
-  /** 按写入顺序（旧 → 新）导出快照。O(size)。 */
-  toArray(): T[] {
-    const start = this.filled < this.capacity ? 0 : this.next
-    const out: T[] = []
-    for (let i = 0; i < this.filled; i += 1) out.push(this.slots[(start + i) % this.capacity] as T)
-    return out
-  }
-}
-
-/** 取序列尾部最多 `limit` 条（`limit <= 0` 或超过长度时返回全部）。O(n)，额外内存 O(limit)。 */
-export function tailWindow<T>(values: readonly T[], limit: number): T[] {
-  if (!Number.isFinite(limit) || limit <= 0 || limit >= values.length) return [...values]
-  const ring = new RingBuffer<T>(limit)
-  for (const value of values) ring.push(value)
-  return ring.toArray()
-}
-
-/** 中位数。O(n log n)。空集返回 0（**调用方必须自行判空**：0 不是「中位数为零」）。 */
-export function median(values: readonly number[]): number {
-  if (values.length === 0) return 0
-  return quantile(values, 0.5)
-}
-
-/**
- * 中位数绝对偏差 MAD = median(|x_i − median(x)|)。
- *
- * 为什么除了 CV 还要 MAD：CV 的分子是标准差（对极端离群敏感），
- * 「一次隔了三个月的崩溃」会把 CV 抬高一个量级，而 MAD 对它不敏感。
- * 两者并排给出，读者能一眼看出「离群点驱动的离散」还是「整体离散」。
- */
-export function medianAbsoluteDeviation(values: readonly number[]): number {
-  if (values.length === 0) return 0
-  const mid = median(values)
-  return median(values.map((v) => Math.abs(v - mid)))
-}
-
-/**
- * 线性插值分位数（与 NumPy 的默认 linear 插值一致）。O(n log n)。
- *
- * 为什么不用「取第 ⌈p·n⌉ 个」的整数索引：小样本（2~10 个间隔）下整数
- * 索引会跳变，相邻样本的 p75 可能差一倍；插值让阈值随样本平滑变化。
- * 参数名虽为 sortedValues，实现仍防御性重排一次 —— 调用方传乱序也不会静默出错。
- */
-export function quantile(sortedValues: readonly number[], p: number): number {
-  if (sortedValues.length === 0) return 0
-  const sorted = [...sortedValues].sort((a, b) => a - b)
-  const pos = (sorted.length - 1) * Math.min(1, Math.max(0, p))
-  const lower = Math.floor(pos)
-  const upper = Math.ceil(pos)
-  if (lower === upper) return sorted[lower]
-  return sorted[lower] + (pos - lower) * (sorted[upper] - sorted[lower])
-}
-
-/**
- * 指数加权移动平均（EWMA）—— 把离散事件流平滑成可比较的速率序列。O(n)。
- *
- * 模型：s_t = α·x_t + (1−α)·s_{t−1}，α = 1 − 2^(−1/H)，H 为**半衰期（样本数）**。
- *
- * 为什么不用简单移动平均：SMA 需要固定窗口且对窗口边缘不连续，而
- * 「最近几次的崩溃密度」在时间上本就是指数遗忘的 —— 用半衰期表达
- * 「多久算近期」比「看最近 N 条」更贴近语义。
- *
- * 零状态种子：s₀ = α·x₀（等价于「观测窗之前全是 0」）。若直接 s = x₀，
- * 最老样本会拿到权重 1.0 —— 比任何近期样本都重，「近期更重」的语义被
- * 种子反转（cycle-4 实测：[1,0,0] 0.7579 > [0,0,1] 0.1294）。
- *
- * 失效条件：**空序列返回 0**，这是函数契约（不是指标）：调用方必须判空
- * 后再解释，指标层（`crashPressure`）在无样本时返回 `defined:false`。
- * 另外零种子带来**暖机偏置**（前 n 条的加权和只有 1−(1−α)^n），
- * 需要无偏水平估计时用 `ewmaLevel`。
- */
-export function ewma(values: readonly number[], halfLife = 3): number {
-  if (values.length === 0) return 0
-  return round4(ewmaKernel(values, halfLife))
-}
-
-/**
- * 去暖机偏置的 EWMA 水平估计。O(n)。
- *
- *   s_n / (1 − (1−α)^n)
- *
- * 为什么必须去偏：对**常数**序列，零种子 EWMA 的比值恒为
- * 1 − 0.5^(n/H)，n=3、H=3 时只有 0.5 —— 直接拿它和基准比会凭空
- * 报出「间隔缩短一半」的假变密。除以暖机因子后，常数序列严格还原常数。
- *
- * 失效条件：n = 0 ⇒ 返回 0（同 `ewma` 的契约）；n = 1 ⇒ 返回 x₀（正确：
- * 单点水平就是它自己）。
- */
-export function ewmaLevel(values: readonly number[], halfLife = 3): number {
-  if (values.length === 0) return 0
-  const alpha = ewmaAlpha(halfLife)
-  const warmup = 1 - Math.pow(1 - alpha, values.length)
-  if (warmup <= 0) return 0
-  return round4(ewmaKernel(values, halfLife) / warmup)
-}
-
-/**
- * EWMA 的 α：α = 1 − 2^(−1/H)；H < 1 时夹到 1（避免 α > 0.5 的非法语义）。
- *
- * **为什么导出**（v0.15 TD-3）：`preventive.ts` 的 RQ3 模型需要同一个 α 口径。
- * 此前那里重写了一份私有副本 —— 一份公式两处实现，靠单测钉住 `bandFactor`
- * 防漂移。那不是好的去重方式：防漂移的正当手段是**单一实现**，
- * 不是「两处都写对 + 断言盯着」。
- *
- * 导出的边界很窄：**只导出这一个标量函数**，不动 `ewmaKernel` / `ewmaLevel`
- * 这些还需要保留封装的原语。加一个 `export` 关键字不增加分支/函数计数，
- * 因此不推高本文件的复杂度预算（band-detector 按 branches+functions 计分）。
- */
-export function ewmaAlpha(halfLife: number): number {
-  return 1 - Math.pow(2, -1 / Math.max(1, halfLife))
-}
-
-/** 未取整的 EWMA 内核（`ewmaLevel` 需要它做除法，先取整会引入伪精度损失）。 */
-function ewmaKernel(values: readonly number[], halfLife: number): number {
-  const alpha = ewmaAlpha(halfLife)
-  let s = alpha * values[0]
-  for (let i = 1; i < values.length; i += 1) s = alpha * values[i] + (1 - alpha) * s
-  return s
-}
-
-// ─────────────────────────── 间隔统计 ───────────────────────────
-
-/** 间隔序列的鲁棒统计。 */
-export interface IntervalStats {
-  /** 中位间隔（毫秒，鲁棒中心）。 */
-  medianMs: number
-  /** 平均间隔（毫秒）。 */
-  meanMs: number
-  /** 变异系数 = 标准差/均值；样本 < 2 或均值为 0 时为 null（分母为 0 不是 0）。 */
-  cv: number | null
-  /** cv 不可判定时的原因。 */
-  cvReason?: string
-  /** 中位数绝对偏差（毫秒，抗离群离散度）。 */
-  madMs: number
-  /** 四分位距（毫秒）。 */
-  iqrMs: number
-  minMs: number
-  maxMs: number
-}
-
-/**
- * 崩溃间隔的统计 —— 回答「崩溃是不是在变密」。
- *
- * 定义式：g_i = t_{i+1} − t_i；中心用中位数（抗离群），离散度同时给
- * CV = σ/μ（对离群敏感）与 MAD（抗离群），并附 IQR 便于画箱线。
- *
- * 失效条件：崩溃数 < 2（没有间隔）⇒ 不可判定；间隔数 < 2 ⇒ CV 无意义（null）；
- * 均值 = 0（全部崩溃同刻）⇒ CV 分母为 0 ⇒ null。
- *
- * 复杂度：排序主导 O(n log n)。
- */
-export function crashIntervalStats(crashTimes: readonly number[]): Metric<IntervalStats> {
-  const { times, gaps } = crashSeries(crashTimes)
-  if (times.length < 2) {
-    return undefinedMetric('至少需要两次崩溃才能计算间隔', '不可判定', {
-      formula: 'g_i = t_{i+1} − t_i',
-      inputs: { crashes: times.length, gaps: 0 },
-      sampleSize: times.length,
-    })
-  }
-  const medianGap = median(gaps)
-  const mean = gaps.reduce((a, b) => a + b, 0) / gaps.length
-  // 离散度需要「≥2 个间隔」才有自由度：单间隔的样本标准差恒为 0，那不是
-  // 「完全规则」，而是**没有信息** —— 必须给 null，绝不能给 0（铁律）。
-  const dispersion = gaps.length < 2 || mean === 0 ? null : round4(Math.sqrt(variance(gaps, mean)) / mean)
-  const stats: IntervalStats = {
-    medianMs: Math.round(medianGap),
-    meanMs: Math.round(mean),
-    cv: dispersion,
-    madMs: Math.round(medianAbsoluteDeviation(gaps)),
-    iqrMs: Math.round(quantile(gaps, 0.75) - quantile(gaps, 0.25)),
-    minMs: Math.round(Math.min(...gaps)),
-    maxMs: Math.round(Math.max(...gaps)),
-  }
-  if (gaps.length < 2) stats.cvReason = '间隔样本 < 2，离散度无自由度'
-  else if (dispersion === null) stats.cvReason = '全部间隔为 0（均值 0 ⇒ 分母为 0），离散度不可判定'
-
-  const digits = displayDigits(gaps.length)
-  return definedMetric(
-    stats,
-    `中位间隔 ${(medianGap / 1000).toFixed(digits)} 秒，变异系数 ${stats.cv ?? '—'}（${gaps.length} 个间隔）`,
-    {
-      formula: 'median(g), CV = σ_g/μ_g, MAD = median|g − median(g)|',
-      inputs: {
-        gaps: gaps.length,
-        minMs: stats.minMs,
-        maxMs: stats.maxMs,
-        madMs: stats.madMs,
-        iqrMs: stats.iqrMs,
-        cvReason: stats.cvReason ?? null,
-      },
-      sampleSize: gaps.length,
-      confidence: sampleConfidence(gaps.length),
-    },
-  )
-}
-
-export interface IntervalTrend {
-  /** 去暖机偏置的近期间隔水平（毫秒）。 */
-  recentMs: number
-  /** 全序列中位间隔（毫秒，基准）。 */
-  baselineMs: number
-  /** recent / baseline；<1 ⇒ 间隔变短 ⇒ 崩溃变密。 */
-  ratio: number
-  /** 方向判定（对数对称阈值：ratio ≤ 0.75 变密、≥ 1.333 变稀）。 */
-  direction: 'denser' | 'steady' | 'sparser'
-  /** 参与计算的间隔数（窗口裁剪后）。 */
-  window: number
-}
-
-/** 变密判定的下阈 0.75 = exp(−0.288)，变稀上阈 1.333 = exp(+0.288)：对数空间对称。 */
-const TREND_DENSER_RATIO = 0.75
-const TREND_SPARSER_RATIO = 4 / 3
-
-/**
- * 间隔趋势（EWMA 视角）—— 回答「最近的崩溃是不是比历史更密」。
- *
- * 定义式：recent = EWMA_H(g) / (1 − (1−α)^n)；baseline = median(g)；
- * ratio = recent / baseline；ratio ≤ 0.75 ⇒ 变密，≥ 1.333 ⇒ 变稀。
- *
- * 与 CUSUM 的分工：CUSUM 检测**持续漂移**（累积证据、有阈值告警），
- * 本模型只给**当前水平**与历史基准的比值（瞬时视图，不告警）。
- * 与 crashTrend 的分工：crashTrend 回归间隔对**序号**的斜率（全局线性趋势），
- * 本模型是指数遗忘的**近期水平**（局部/即时）。
- *
- * 假设与失效条件：
- * - 间隔 i.i.d. 且时基一致；间隔数 < 2 ⇒ 不可判定。
- * - 基准 = 0（全部崩溃同刻）⇒ 比值分母为 0 ⇒ 不可判定，绝不填 0。
- * - **必须用去偏 EWMA**：零种子在短序列上会凭空报「变密」（见 `ewmaLevel`）。
- *
- * 复杂度 O(n)；`window > 0` 时用环形缓冲只保留最近 W 个间隔，额外内存 O(W)。
- */
-export function intervalTrend(crashTimes: readonly number[], halfLife = 3, window = 0): Metric<IntervalTrend> {
-  const { gaps } = crashSeries(crashTimes)
-  const used = tailWindow(gaps, window)
-  if (used.length < 2) {
-    return undefinedMetric('至少需要 2 个崩溃间隔才能判定走向', '不可判定', {
-      formula: 'ratio = EWMA_H(g)/median(g)',
-      inputs: { gaps: gaps.length, window: used.length, halfLife },
-      sampleSize: used.length,
-    })
-  }
-  const baseline = median(used)
-  if (!(baseline > 0)) {
-    return undefinedMetric('基准间隔为 0（全部崩溃发生在同一时刻），比值不可判定', '不可判定', {
-      formula: 'ratio = EWMA_H(g)/median(g)',
-      inputs: { gaps: used.length, halfLife, baselineMs: 0 },
-      sampleSize: used.length,
-    })
-  }
-  const recent = ewmaLevel(used, halfLife)
-  const ratio = recent / baseline
-  const direction: IntervalTrend['direction'] =
-    ratio <= TREND_DENSER_RATIO ? 'denser' : ratio >= TREND_SPARSER_RATIO ? 'sparser' : 'steady'
-  const value: IntervalTrend = { recentMs: Math.round(recent), baselineMs: Math.round(baseline), ratio: round4(ratio), direction, window: used.length }
-  const verb = direction === 'denser' ? '变密' : direction === 'sparser' ? '变稀' : '平稳'
-  return definedMetric(
-    value,
-    `近期间隔 ${(recent / 1000).toFixed(displayDigits(used.length))} 秒 / 基准 ${(baseline / 1000).toFixed(displayDigits(used.length))} 秒 = ${value.ratio}（${verb}）`,
-    {
-      formula: 'ratio = EWMA_H(g) / median(g)，EWMA 已按 1−(1−α)^n 去暖机偏置',
-      inputs: { gaps: used.length, totalGaps: gaps.length, halfLife, ratio: value.ratio, direction },
-      sampleSize: used.length,
-      confidence: sampleConfidence(used.length),
-    },
-  )
-}
-
-// ─────────────────────────── CUSUM 变点 ───────────────────────────
-
-/** CUSUM 变点结果（白盒：统计量、基准、阈值都随结果一起返回）。 */
-export interface ChangePoint {
-  /** 变点落在第几次崩溃（1-based）。 */
-  index: number
-  /** 变点崩溃的时刻标签（无标签时为 null）。 */
-  at: string | null
-  /** 触发时的 CUSUM 统计量 S。 */
-  statistic: number
-  /** 基准间隔 q = P75(g)（毫秒）。 */
-  baselineMs: number
-  /** 告警阈 A = alarmFactor · q（毫秒）。 */
-  thresholdMs: number
-  /** 触发处的间隔 g_i（毫秒）。 */
-  gapMs: number
-}
-
-/**
- * CUSUM 变点检测 —— 回答「崩溃密度是从哪一次开始上行的」。
- *
- * 数学模型
- * --------
- * 输入是**相邻崩溃间隔** g_i（毫秒）——CLAUDE.md 铁律：回归时间戳或累计
- * 计数都不携带方向（斜率恒 1 / 方向丢失是实测踩过的坑），只有间隔能表达
- * 「变密/变稀」。以 **P75 分位** q 为「正常水平」，容差系数 k = 0.75：
- *
- *   S_i = max(0, S_{i−1} + (k·q − g_i))，告警阈 A = a·q（a = 1.5）
- *
- * 为什么基准不用中位数：中位数的定义保证约一半样本低于它 ——
- * 「间隔低于 0.75×中位数」的样本太少，S 几乎不可能累计到阈值，
- * 检测器对真实的密度变化**结构性失明**（cycle-3 实测）。P75 之下只有
- * 25% 的样本，只有**持续显著变密**才能把 S 推过告警阈 —— 这正是
- * CUSUM 对「漂移」而非「尖峰」敏感的语义（尖峰用 EWMA/中位数已足够）。
- *
- * 假设：间隔独立同分布，变点之后均值下移（崩溃变密）。间隔越短 ⇒
- * 增量越大 ⇒ 恰好在「变密」处告警；间隔稳定或变稀时增量恒为负，S 被钳在 0。
- *
- * 失效条件（全部 `defined:false`）：
- * - 崩溃数 < 2（没有间隔）；
- * - 基准 q = 0（≥75% 的间隔为 0，即多次崩溃挤在同一时刻）⇒ 统计量无尺度可比；
- * - 未出现持续变密（这是「未检出」，不是「密度为零」）。
- *
- * 为什么不用二分/回归找变点：间隔序列通常只有 2~10 个样本，单次 O(n log n)
- * 扫描足够，且阈值语义（0.75q / 1.5q）可以直接解释给用户。
- */
-export function cusumChangePoint(
-  crashTimes: readonly number[],
-  labels: readonly string[] = [],
-  toleranceFactor = 0.75,
-  alarmFactor = 1.5,
-): Metric<ChangePoint> {
-  const { labels: sortedLabels, gaps } = crashSeries(crashTimes, labels)
-  const formula = 'S_i = max(0, S_{i−1} + (k·q − g_i))，q = P75(g)，A = a·q'
-  const meta = (inputs: Record<string, number | string | null>): MetricMeta => ({
-    formula,
-    inputs,
-    sampleSize: gaps.length,
-    confidence: sampleConfidence(gaps.length),
-  })
-  if (gaps.length < 1) {
-    return undefinedMetric('至少需要两次崩溃才能检测密度变化', '不可判定', meta({ crashes: gaps.length + 1, gaps: gaps.length }))
-  }
-  const baseline = quantile(gaps, 0.75)
-  if (!(baseline > 0)) {
-    return undefinedMetric('基准间隔为 0（多数崩溃挤在同一时刻），CUSUM 统计量无尺度可比', '不可判定', meta({ gaps: gaps.length, baselineMs: 0 }))
-  }
-  const threshold = baseline * alarmFactor
-  let s = 0
-  for (let i = 0; i < gaps.length; i += 1) {
-    s = Math.max(0, s + (baseline * toleranceFactor - gaps[i]))
-    if (s > threshold) {
-      // 变点 = 变密后的第一次崩溃：gaps[i] 连接第 i+1 与第 i+2 次（1-based），
-      // 密度上行体现在第 i+2 次崩溃上。
-      const value: ChangePoint = {
-        index: i + 2,
-        at: sortedLabels[i + 1] ?? null,
-        statistic: round4(s),
-        baselineMs: Math.round(baseline),
-        thresholdMs: Math.round(threshold),
-        gapMs: Math.round(gaps[i]),
-      }
-      return definedMetric(
-        value,
-        `崩溃密度自第 ${value.index} 次崩溃起上行（间隔 ${(gaps[i] / 1000).toFixed(1)}s < 基准 ${(baseline / 1000).toFixed(1)}s，S=${(value.statistic / 1000).toFixed(1)}s > A=${(threshold / 1000).toFixed(1)}s）`,
-        meta({
-          gaps: gaps.length,
-          baselineMs: value.baselineMs,
-          thresholdMs: value.thresholdMs,
-          statistic: value.statistic,
-          toleranceFactor,
-          alarmFactor,
-        }),
-      )
-    }
-  }
-  return undefinedMetric('未检测到密度上行（崩溃间隔稳定或变稀）', '未检出', meta({ gaps: gaps.length, baselineMs: Math.round(baseline), thresholdMs: Math.round(threshold) }))
-}
-
-// ─────────────────────────── 崩溃压力 ───────────────────────────
-
-/**
- * 崩溃压力 —— EWMA 平滑的「近期崩溃密度」∈ [0,1]。O(n)。
- *
- * 数学模型：把启动序列编码成 0/1 信号（1 = 崩溃），对信号做 EWMA
- * （半衰期默认 5 次启动）：s_t = α·x_t + (1−α)·s_{t−1}。
- *
- * 为什么不是 crashRate（整体比率）：crashRate 对「很久以前崩过一次」与
- * 「刚刚连崩两次」给出同一个数 —— 时间局部性丢失。EWMA 用指数遗忘表达
- * 「多久算近期」，半衰期 5 次启动 ≈ 用户感知的「最近一段时间的状态」。
- *
- * 诚实边界：无观测样本时不可判定（null），而非给 0（「没数据」≠「没压力」）。
- * 全平稳序列的 0 是**真值**（有数据且每次都没崩），两者语义不同。
- * 已知偏差：零种子使早期读数**偏低**（保守），需要无偏水平时用 `ewmaLevel`。
- */
-export function crashPressure(observations: readonly Observation[], halfLife = 5): Metric<number> {
-  if (observations.length === 0) {
-    return undefinedMetric('没有启动观测记录', '不可判定', {
-      formula: 's_t = α·x_t + (1−α)·s_{t−1}，α = 1 − 2^(−1/H)',
-      inputs: { starts: 0, halfLife },
-      sampleSize: 0,
-    })
-  }
-  const signal: number[] = observations.map((o) => (o.crashed ? 1 : 0))
-  const pressure = ewma(signal, halfLife)
-  const crashed = signal.reduce((a, b) => a + b, 0)
-  return definedMetric(pressure, `近期崩溃压力 ${pressure.toFixed(2)}（半衰期 ${halfLife} 次启动）`, {
-    formula: 's_t = α·x_t + (1−α)·s_{t−1}，α = 1 − 2^(−1/H)，x ∈ {0,1}',
-    inputs: { starts: observations.length, crashes: crashed, halfLife },
-    sampleSize: observations.length,
-    confidence: sampleConfidence(observations.length),
-  })
-}
-
-// ─────────────────────────── 嫌疑危险度标度 ───────────────────────────
-
-/** 嫌疑插件的可比危险度等级（文字通道，与 hazardIndex 对应）。 */
-export type HazardTier = 'high' | 'medium' | 'low' | 'none'
-
-/** 一行嫌疑排名。 */
-export interface RankedRisk {
-  bundle: string
-  /**
-   * 原始加权风险分 ∈ [0,1]。
-   *
-   * **它不是概率**：权重（0.5/0.3/0.2）是人工先验，不是似然；分数之间
-   * 只在**序**上有意义。跨插件比较请用 `hazardIndex`。
-   */
-  risk: number
-  /** 队列内百分位 ∈ [0,1]：把不可比的原始分换算成可比的相对位置。 */
-  hazardIndex: number
-  /** 等级（high/medium/low/none）。 */
-  tier: HazardTier
-  label: string
-  experimental: boolean
-  lastChangeAt: string
-}
-
-/**
- * 嫌疑插件的风险排名 + **可比危险度标度**。O(n log n)。
- *
- * 为什么需要 hazardIndex（避免量纲混淆）
- * ------------------------------------
- * `risk` = 0.5·recency + 0.3·experimental + 0.2·frequency 是一个**加权分**：
- * 三项都归一化到 [0,1]，所以和也在 [0,1]，但它不是概率、没有校准。
- * 直接说「这个插件 0.83，很危险」会把读者引向「83% 会崩」的误读。
- * hazardIndex 把原始分映射为**队列内百分位** rank = (#严格低于我的) / (n−1)：
- * - 它只依赖**相对次序**，因此对权重的整体缩放不敏感（这是「可比标度」的关键）；
- * - 0 表示队列里最低，1 表示最高；它是相对的，不是绝对的 ——
- *   队列里只有一个插件时它是 1，但没有比较意义（此时 confidence = 0）。
- *
- * 数据结构：全量排序数组而非大小为 k 的堆 —— 面板要逐行显示**完整**排名，
- * 堆只给前 k 个还得再排一次。n ≤ 100 时全量排序（O(n log n)）更快且稳定；
- * 插件规模上千时应换成最小堆（O(n log k)）。
- *
- * 失效条件：空队列 ⇒ `defined:false`（不是空分数列表）。
- */
-export function rankHazards(
-  inputs: ReadonlyArray<{
-    bundle: string
-    experimental: boolean
-    lastChangeAt: string
-    suspectHits: number
-    observations: number
-  }>,
-  now = Date.now(),
-): Metric<RankedRisk[]> {
-  const formula = 'risk = 0.5·2^(−age/72h) + 0.3·experimental + 0.2·hits/observations；hazardIndex = (#低于我的)/(n−1)'
-  if (inputs.length === 0) {
-    return undefinedMetric('没有嫌疑插件可排名', '不可判定', { formula, inputs: { bundles: 0 }, sampleSize: 0 })
-  }
-  const scored = inputs.map((input) => {
-    const riskInput: RiskInput = {
-      lastChangeAt: input.lastChangeAt,
-      experimental: input.experimental,
-      suspectHits: input.suspectHits,
-      observations: input.observations,
-    }
-    return { input, risk: riskScore(riskInput, now) }
-  })
-  // 降序；同分按名称字典序 —— 稳定且可比对（契约测试要求逐字节一致）。
-  scored.sort((a, b) => b.risk - a.risk || a.input.bundle.localeCompare(b.input.bundle))
-
-  const n = scored.length
-  const ranked: RankedRisk[] = scored.map((entry, rank) => {
-    // 百分位用「排名」而不是「分数」：分数分布未知，排名分布必定均匀。
-    const hazardIndex = n === 1 ? 1 : round4((n - 1 - rank) / (n - 1))
-    const tier: HazardTier = entry.risk <= 0 ? 'none' : hazardIndex >= 0.75 ? 'high' : hazardIndex >= 0.4 ? 'medium' : 'low'
-    return {
-      bundle: entry.input.bundle,
-      risk: entry.risk,
-      hazardIndex,
-      tier,
-      label: `${entry.input.bundle} 风险 ${entry.risk.toFixed(2)}（${describeRisk(entry.risk)}，相对危险度 ${hazardIndex.toFixed(2)}）`,
-      experimental: entry.input.experimental,
-      lastChangeAt: entry.input.lastChangeAt,
-    }
-  })
-  return definedMetric(ranked, `嫌疑排名 ${ranked.length} 项（相对危险度按队列百分位）`, {
-    formula,
-    inputs: { bundles: ranked.length, confidenceNote: 'n=1 时百分位无比较意义' },
-    sampleSize: ranked.length,
-    confidence: ranked.length > 1 ? sampleConfidence(ranked.length - 1) : 0,
-  })
-}
-
-/**
- * 风险降序排名（兼容包装）。
- *
- * 保留数组返回形态：既有消费方（快照/面板/测试）按数组使用。
- * 需要白盒元信息时用 `rankHazards`。
- */
-export function rankRisks(
-  inputs: ReadonlyArray<{
-    bundle: string
-    experimental: boolean
-    lastChangeAt: string
-    suspectHits: number
-    observations: number
-  }>,
-  now = Date.now(),
-): RankedRisk[] {
-  return rankHazards(inputs, now).value ?? []
-}
-
-/** 风险等级的文字描述（颜色之外的通道）。 */
-export function describeRisk(risk: number): string {
-  if (risk >= 0.7) return '高'
-  if (risk >= 0.4) return '中'
-  if (risk > 0) return '低'
-  return '无'
-}
-
-// 控制带（休哈特）已拆到 control-band.ts；生存分析已拆到 survival.ts ——
-// 复杂度预算按文件计分，把「一个数学模型一个文件」当作拆分粒度
-// （cycle-5：observability 127 → 各模型独立成家）。
-// 快照 ───────────────────────────
+// ─────────────────────────── 快照 ───────────────────────────
 
 /** 全部量化指标的一个快照。 */
 export interface MetricsSnapshot {
@@ -778,9 +240,15 @@ export interface MetricsSnapshot {
 /**
  * 计算全部指标。
  *
- * `crashTimes` 统一由 `crashSeries` 归一（升序 + 标签对齐），
+ * 崩溃序列统一由 `crashSeries` 归一（升序 + 标签对齐），
  * 因此 CUSUM 的变点能落到「哪一次崩溃」而不仅是数组下标，
  * 且时间倒序输入不会静默产生负间隔。
+ *
+ * **标签与时刻必须同源过滤**（cycle-36 修复）：先把 `at` 不可解析的崩溃观测
+ * 剔除，再由同一条已过滤列表派生 `crashTimes` 与 `crashLabels`。旧实现先用
+ * `filter(Number.isFinite)` 筛时刻、却把未筛的 `crashed.map(o => o.at)` 当标签，
+ * 一旦某条崩溃记录的 `at` 损坏，后面所有标签会整体错位一位 —— 变点会归因到
+ * 错误的崩溃时刻。
  */
 export function computeMetrics(
   observations: Observation[],
@@ -788,8 +256,8 @@ export function computeMetrics(
   partitions: Array<{ key: string; contaminated: boolean }>,
   now = Date.now(),
 ): MetricsSnapshot {
-  const crashed = observations.filter((o) => o.crashed)
-  const crashTimes = crashed.map((o) => Date.parse(o.at)).filter(Number.isFinite)
+  const crashed = observations.filter((o) => o.crashed && Number.isFinite(Date.parse(o.at)))
+  const crashTimes = crashed.map((o) => Date.parse(o.at))
   const crashLabels = crashed.map((o) => o.at)
   const trend = crashTrend(crashTimes, now)
   return {
@@ -834,8 +302,6 @@ export function trendMetric(trend: TrendResult): Metric<TrendResult> {
   })
 }
 
-
 function pct(rate: number): string {
   return `${(rate * 100).toFixed(1)}%`
 }
-

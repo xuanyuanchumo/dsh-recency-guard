@@ -20,6 +20,22 @@
   background: var(--dsw-alias-bg-layer-1);
   min-width: 0;
   min-height: 0;
+  transition:
+    border-color var(--rg-motion-fast, 120ms) var(--rg-ease, ease),
+    box-shadow var(--rg-motion-fast, 120ms) var(--rg-ease, ease);
+}
+
+/* 卡片悬停的轻微抬升感（cycle-36 前端重设计）：只动边框与阴影，不动布局 ——
+   不改变任何盒模型尺寸，轮询刷新时不会引发布局抖动。 */
+.rg-card:hover {
+  border-color: var(--dsw-alias-border-l2);
+  box-shadow: var(--dsw-shadow-sm, 0 1px 3px rgba(0, 0, 0, 0.08));
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rg-card {
+    transition: none;
+  }
 }
 
 /**
@@ -85,12 +101,6 @@
   --rg-card-body-h: 180px;
 }
 
-.rg-card-title {
-  margin: 0;
-  font-size: var(--dsw-font-s-14, 14px);
-  font-weight: var(--dsw-font-s-strong-14, 600);
-}
-
 .rg-card-subtitle {
   margin: 4px 0 0;
   font-size: var(--dsw-font-xxs-12, 12px);
@@ -144,12 +154,6 @@
 
 .rg-card-collapsed {
   padding-bottom: 10px;
-}
-
-.rg-card-body {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
 }
 
 /* ---------- 徽标 / 圆点 / 计数片 ---------- */
@@ -282,6 +286,7 @@
 }
 
 .rg-kpi {
+  position: relative;
   display: flex;
   flex-direction: column;
   align-items: flex-start;
@@ -291,6 +296,32 @@
   border-radius: var(--dsw-radius-md, 12px);
   background: var(--dsw-alias-bg-layer-1);
   min-width: 0;
+  overflow: hidden;
+  transition:
+    border-color var(--rg-motion-fast, 120ms) var(--rg-ease, ease),
+    box-shadow var(--rg-motion-fast, 120ms) var(--rg-ease, ease);
+}
+
+/* 顶部品牌色细线（cycle-36 前端重设计）：KPI 条与卡片网格一眼可分，
+   纯装饰（aria 不可见），不承载任何语义 —— 数值仍靠文字标签表达。 */
+.rg-kpi::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 2px;
+  background: var(--dsw-alias-brand-primary);
+  opacity: 0.55;
+}
+
+.rg-kpi:hover {
+  border-color: var(--dsw-alias-border-l2);
+  box-shadow: var(--dsw-shadow-sm, 0 1px 3px rgba(0, 0, 0, 0.08));
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rg-kpi {
+    transition: none;
+  }
 }
 
 .rg-kpi-label {

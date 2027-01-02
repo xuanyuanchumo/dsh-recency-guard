@@ -1,0 +1,162 @@
+/**
+ * 置顶的 GitHub 仓库信息与链接跳转卡片（cycle-36 前端重设计）。
+ *
+ * 视觉定位：面板的「门厅」—— 第一眼看到的不该是告警，而是「这是什么插件、
+ * 去哪看文档、去哪反馈」。因此它不折叠、不进网格，横跨整行贴在头部下方。
+ *
+ * 纪律（与 base.css 一致）：
+ * - 颜色/圆角/字体全部走 `--dsw-*` 主题变量（带保守兜底），亮暗主题随宿主；
+ * - 窄形态跟随 `.rg-panel[data-form='narrow']`，不用媒体查询；
+ * - 焦点可见（focus-visible outline），动效遵守 `prefers-reduced-motion`。
+ */
+
+.rg-gh {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px 16px;
+  border: 1px solid var(--dsw-alias-border-l1);
+  border-left: 3px solid var(--dsw-alias-brand-primary);
+  border-radius: var(--dsw-radius-md, 12px);
+  background: var(--dsw-alias-bg-layer-1);
+  min-width: 0;
+}
+
+.rg-gh-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.rg-gh-mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 34px;
+  height: 34px;
+  border-radius: var(--dsw-radius-sm, 8px);
+  background: var(--dsw-alias-bg-layer-2);
+  color: var(--dsw-alias-label-primary);
+}
+
+.rg-gh-id {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1 1 180px;
+  min-width: 0;
+}
+
+.rg-gh-repo {
+  font-size: var(--dsw-font-s-strong-14, 14px);
+  font-weight: var(--dsw-font-s-strong-14, 600);
+  color: var(--dsw-alias-label-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.rg-gh-tagline {
+  font-size: var(--dsw-font-xxs-12, 12px);
+  color: var(--dsw-alias-label-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.rg-gh-version {
+  flex: none;
+  margin-left: auto;
+  padding: 2px 9px;
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: 999px;
+  background: var(--dsw-alias-bg-layer-2);
+  color: var(--dsw-alias-label-secondary);
+  font-size: var(--dsw-font-xxxs-11, 11px);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.rg-gh-links {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
+  gap: 8px;
+}
+
+.rg-gh-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-height: 30px;
+  min-width: 0;
+  padding: 4px 10px;
+  border: 1px solid var(--dsw-alias-border-l1);
+  border-radius: var(--dsw-radius-sm, 8px);
+  background: var(--dsw-alias-bg-layer-1);
+  color: var(--dsw-alias-label-primary);
+  font-size: var(--dsw-font-xxs-12, 12px);
+  text-decoration: none;
+  transition:
+    background var(--rg-motion-fast, 120ms) var(--rg-ease, ease),
+    border-color var(--rg-motion-fast, 120ms) var(--rg-ease, ease),
+    color var(--rg-motion-fast, 120ms) var(--rg-ease, ease);
+}
+
+.rg-gh-link:hover {
+  background: var(--dsw-alias-interactive-bg-hover, var(--dsw-alias-bg-layer-2));
+  border-color: var(--dsw-alias-brand-primary);
+  color: var(--dsw-alias-brand-primary);
+}
+
+.rg-gh-link:focus-visible {
+  outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-alias-brand-primary);
+  outline-offset: 2px;
+}
+
+.rg-gh-link:active {
+  transform: translateY(1px);
+}
+
+.rg-gh-link-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rg-gh-arrow {
+  flex: none;
+  opacity: 0.65;
+  transition:
+    opacity var(--rg-motion-fast, 120ms) var(--rg-ease, ease),
+    transform var(--rg-motion-fast, 120ms) var(--rg-ease, ease);
+}
+
+.rg-gh-link:hover .rg-gh-arrow,
+.rg-gh-link:focus-visible .rg-gh-arrow {
+  opacity: 1;
+  transform: translate(1px, -1px);
+}
+
+.rg-panel[data-form='narrow'] .rg-gh {
+  padding: 12px;
+  gap: 10px;
+}
+
+.rg-panel[data-form='narrow'] .rg-gh-links {
+  grid-template-columns: repeat(auto-fit, minmax(96px, 1fr));
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rg-gh-link,
+  .rg-gh-arrow {
+    transition: none;
+  }
+  .rg-gh-link:active {
+    transform: none;
+  }
+}

@@ -17,6 +17,7 @@ const stylesDir = join(here, '..', '..', 'src', 'client', 'styles')
 export const STYLE_FILES = [
   'base.css',
   'controls.css',
+  'github-card.css',
   'cards.css',
   'details.css',
   'graph.css',

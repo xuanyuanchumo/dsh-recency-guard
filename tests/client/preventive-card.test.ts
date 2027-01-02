@@ -158,7 +158,10 @@ const root = join(here, '..', '..')
 // cycle-22 拆分后 PreventiveBody 实现在 panel-cards-decisions.tsx（PanelCards.tsx 只剩桶）。
 const cards = readFileSync(join(root, 'src/client/panel/panel-cards-decisions.tsx'), 'utf8')
 const view = readFileSync(join(root, 'src/client/panel/snapshot-view.ts'), 'utf8')
-const panel = readFileSync(join(root, 'src/client/panel/GuardPanel.tsx'), 'utf8')
+// cycle-36：卡片网格 JSX 拆到 PanelCardGrid.tsx，静态断言读取两处合并文本。
+const panel =
+  readFileSync(join(root, 'src/client/panel/GuardPanel.tsx'), 'utf8') +
+  readFileSync(join(root, 'src/client/panel/PanelCardGrid.tsx'), 'utf8')
 check('客户端视图把 preventive 声明为可选/可空', /preventive\?: PanelSnapshot\['preventive'\] \| null/.test(view))
 check('卡片渲染 PreventiveBody', /export function PreventiveBody/.test(cards))
 check('卡片内没有关闭/重启用动作（只预警不行动）', !/PreventiveBody[\s\S]*?(onReenable|postAction)/.test(cards))
