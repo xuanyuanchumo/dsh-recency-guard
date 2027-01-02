@@ -154,9 +154,23 @@ formatter 自己再拼一份。v0.7 重构 display 时漏掉摊平，宿主层�
 - 验证链新增两步：`npm run build → npx tsc --noEmit → npm run lint → npm run kb:check →
   npm run check:boundaries → npm test`。
 
+## 5.5 拆分子模块与薄门面（v0.25.0，cycle-36）
+
+- 历史超长文件按「纯函数密度最高的职责」先拆：基础统计/几何/转义原语下沉为叶子模块，门面只留
+  状态、编排与 re-export；消费方 `import` 路径不变（`observability.ts`、`tool-text.ts`、`viewport.ts` 先例）。
+- 门面 re-export 必须覆盖原文件全部导出符号（漏一个消费方直接编译失败）；拆分后立即跑该域全部单测与
+  `npx tsc --noEmit`，并同步下调 `scripts/check-boundaries.mjs` 的精确基线（只减不增）。
+- 客户端静态契约测试读取被拆文件源码时，改为合并读取「壳 + 子组件」两文件（如
+  `tests/client/preventive-card.test.ts` 同时读 `GuardPanel.tsx` 与 `PanelCardGrid.tsx`）。
+- 面板外链纪律：任何渲染成 `<a href>` 的外部地址必须先过白名单解析（如 `parseGitHubRepo` /
+  `safeGitHubUrl`），只认 `https://github.com/<owner>/<repo>` 形状并拒绝 `javascript:` / `data:` /
+  控制字符 / bidi；外链一律 `target="_blank" rel="noopener noreferrer"`；无合法地址时整块不渲染。
+- 新样式域必须在 `src/client/styles.ts` 的 `PANEL_CSS` 按层叠顺序注册，并同步
+  `tests/client/css-source.ts` 的 `STYLE_FILES`；只使用主题变量，尊重 `prefers-reduced-motion`。
+
 ## 6. 版本同步纪律（四锚点）
 
-**四个锚点必须同值**（当前 `0.24.0`）：
+**四个锚点必须同值**（当前 `0.25.0`）：
 
 | 锚点 | 位置 | 谁读它 |
 | --- | --- | --- |
@@ -190,10 +204,10 @@ formatter 自己再拼一份。v0.7 重构 display 时漏掉摊平，宿主层�
 ```bash
 node -e "const a=require('./package.json'),b=require('./dsh-plugin.json'),c=require('./package-lock.json'); console.log('pkg',a.version,'manifest',b.version,'lock',c.version,c.packages[''].version,a.version===b.version&&a.version===c.version&&a.version===c.packages[''].version?'OK':'MISMATCH')"
 node -e "const p=require('./package.json'),l=require('./package-lock.json').packages[''];const bad=[];if(p.engines?.dsh!==l.engines?.dsh)bad.push('engines.dsh');for(const k of Object.keys(p.peerDependencies??{}))if(p.peerDependencies[k]!==l.peerDependencies?.[k])bad.push(k);console.log(bad.length?'LOCK_COMPAT_MISMATCH '+bad.join(','):'LOCK_COMPAT_OK')"
-grep -n "0\.22\.0" README.md dsh-plugin.json docs/agents/api.md docs/agents/design.md docs/agents/architecture.md
+grep -n "0\.25\.0" README.md dsh-plugin.json docs/agents/api.md docs/agents/design.md docs/agents/architecture.md
 ```
 
-判据：四处全部命中 `0.24.0`；历史版本号（如 `v0.23.0`）只允许出现在"历史 / 复盘"语境里。
+判据：四处全部命中 `0.25.0`；历史版本号（如 `v0.24.0`）只允许出现在"历史 / 复盘"语境里。
 
 能力清单新增 exposed 能力时，`capability-specs.ts`、`api.md`、`capabilities.md`、README 能力表
 四处同步更新（漏一处，用户视角就等于没有这个能力）。

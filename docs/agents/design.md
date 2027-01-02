@@ -1,4 +1,4 @@
-# 架构与设计（dsh-recency-guard v0.24.0）
+# 架构与设计（dsh-recency-guard v0.25.0）
 
 > 版本说明：§0 记 v0.13 的三条设计纪律；§1–§15 是 0.7–0.12.1 的决策链与实测记录，
 > **原文保留**（标题里的历史版本号是事件编号，不是当前版本）。v0.14 / v0.15 的变更以
@@ -1771,3 +1771,76 @@ v0.24 将「可检索、可阅读、可随包发布的专业知识」作为一�
 - `.gitattributes` 统一 LF（`.cmd` 例外），避免 Windows 编辑/工具写回导致整文件 CRLF 假 diff。
 - 知识库与技能实现严格遵守「不阻塞宿主主线程」：启动不读盘、无定时器、无文件句柄缓存；
   索引构建仅由工具调用触发且有体积/数量硬上限。
+
+## 30. v0.25.0：面板置顶 GitHub 卡片、逻辑闭环修复与边界拆分（cycle-36）
+
+本轮不新增运行时能力（能力清单仍为 29 条 / 17 暴露 / 11 工具 action / 10 路由 / 2 技能 / 2 面板席位），
+聚焦三件事：**修模型缺口**、**重设计面板信息首屏**、**按职责拆掉四组超长文件**。
+
+### 30.1 逻辑缺口修复（模型层）
+
+- **变点标签错位（`observability.computeMetrics`）**：旧实现分别用
+  `crashed.map(at).filter(finite)` 与未过滤的 `crashed.map(at)` 投影 `crashTimes` / `crashLabels`；
+  一条 `at` 损坏的崩溃观测会让两份数组长度不等，变点索引从此整体错位一位。
+  修法：先派生同源 `crashed = observations.filter(o => o.crashed && Number.isFinite(Date.parse(o.at)))`，
+  再分别投影，长度与索引一一对应。统计口径保持「计数用事实、回归只用可用时刻」。
+- **隔离计划受保护联动者（`quarantine-plan.planQuarantine`）**：候选依赖闭包含 `protected`
+  （如官方组件依赖待隔离插件）或缺失插件时，旧实现只把 protected 从 `fresh` 滤掉、仍选该候选并停用根，
+  会让受保护插件 import 时崩溃。修法：闭包含 protected / 缺失 ⇒ 候选不可选，顺延下一个；
+  一个都不剩 ⇒ `terminatedBy:'no-candidate'`。
+- **注释漂移**：`lifecycle.ts` 的 `crashTrend` / `TrendResult.rawSlope` 原写「崩溃数/天」，实际是对
+  相邻崩溃间隔回归（x=间隔序号、y=间隔小时，单位 小时/次，`samples`=崩溃数−1），已改正。
+
+### 30.2 前端重设计：置顶 GitHub 信息与链接跳转卡片
+
+**信息架构**：面板从上到下第一张卡改为「仓库身份 + 版本 + 跳转」卡（`<GitHubCard snapshot={snapshot} />`
+插在 `<KpiStrip />` 之前），诊断卡只保留「宿主/插件版本事实 + 产物新鲜度」，不再重复承载反馈入口。
+
+**纯模型 `github-card-model.ts`（无 React / 无 DOM，可单测）**：
+
+- `parseGitHubRepo(url)`：白名单解析，只接受 `https://github.com/<owner>/<repo>`（可带 `.git`
+  后缀、`git+` 前缀、单个尾部 `/`）；拒绝 `http` / `ssh` / 其它主机 / userinfo 混淆 / 端口 /
+  查询串 / 子页面 / `..` / 控制字符 / bidi 控制符 / `javascript:` / `data:` / 超长 / 非字符串。
+- `safeGitHubUrl(url)`：在合法 repo base 之上允许子路径与简单 `#anchor`，拒绝查询串、空段、`..`。
+- `githubCardOf({repositoryUrl, issuesUrl, pluginVersion})`：返回
+  `{owner, name, slug, baseUrl, version, links}`；`links` 顺序固定为
+  `repo → issues → releases → changelog(/blob/main/CHANGELOG.md) → docs(#readme)`；
+  非法 `issuesUrl` 回退 `<base>/issues`；无合法仓库地址返回 `null`（整卡不渲染，不显示假链接）。
+
+**组件 `GitHubCard.tsx`**：`<section class="rg-gh" aria-label=…>`，内联 GitHub mark SVG（`aria-hidden`）、
+仓库 slug、版本 chip（缺失显示「版本未知」）、一句 tagline、`<nav>` 内 5 个
+`<a target="_blank" rel="noopener noreferrer">` 与外链箭头 SVG（悬停位移）。所有文案走 i18n
+顶层 `github` 段（zh/en 键集一致）。
+
+**样式 `styles/github-card.css`**：只使用 `--dsw-alias-*` / `--dsw-radius-*` 主题变量；品牌色左边框、
+链接网格 `repeat(auto-fit, minmax(110px, 1fr))`、`hover` / `:focus-visible`、窄形态
+`[data-form='narrow']` 与 `prefers-reduced-motion` 关闭过渡。
+
+**视觉刷新（不改盒模型）**：`.rg-card` 过渡 + hover 阴影并删除重复的 `.rg-card-title` / 第二个
+`.rg-card-body` 块；`.rg-kpi` 相对定位 + 顶部 2px 品牌细线；`.rg-header` 居中 + 底部分隔线 +
+标题字距；图谱 `.rg-group-title` 左侧品牌竖条。诊断卡仓库链接改用 `parseGitHubRepo(...).baseUrl`
+白名单化，保持 `rel="noopener noreferrer"`。
+
+### 30.3 边界拆分（基线 26 → 22）
+
+| 原文件 | 拆分后 | 原则 |
+| --- | --- | --- |
+| `observe/observability.ts` 842 | 门面 307 + `series-stats.ts` 166（RingBuffer/tailWindow/中位数/MAD/分位数/EWMA）+ `interval-models.ts` 296（间隔统计/趋势/CUSUM/压力）+ `risk-ranking.ts` 127（分级/排序/描述） | 基础统计 → 区间模型 → 风险排序单向前馈；门面 re-export 全部旧符号 |
+| `observe/preventive.ts` | 389 行，改从 `core/metric.ts` + `series-stats.ts` 直接导入 | 去掉对门面的绕道依赖，不形成环 |
+| `surface/tool-text.ts` 502 | 318 门面 + `tool-text-sanitize.ts` 204（ANSI/CSI 剥离、控制字符清洗、行首/Markdown 转义） | 防注入原语与展示投影分离，门面 re-export |
+| `client/graph/viewport.ts` 594 | 288 视口变换 + `graph-geometry.ts` 336（命中网格、裁剪、曲线/平行边几何、节点匹配、检索摘要） | 几何纯函数与视口状态分离；`viewport.ts` 只 `import type`，无值依赖环 |
+| `client/panel/GuardPanel.tsx` 870 | 695 行 + `PanelCardGrid.tsx` 230（卡片网格 JSX） | 面板壳（轮询/世代/确认条）与卡片编排分离；静态契约测试合并读两文件 |
+
+### 30.4 清理与文档漂移
+
+- 删除根目录未跟踪杂物：`debug.log`、`.tmp-sb-gui.log`、`.tmp/`（约 130MB 旧沙箱草稿）。
+- 修复两处 U+FFFD：`epoch-guard.ts`（「世代号相同」）、`tool-text.ts`（「第一步」）；
+  清理拆分遗留的重复/错位 JSDoc 与重复 CSS 块。
+- `lifecycle.ts` 注释纠正见 §30.1；`.cycles/skill-converge.json` 里其他项目绝对路径属治理产物历史痕迹，保留。
+
+### 30.5 验证与文档
+
+- 新增 `tests/client/github-card.test.ts`（模型边界 + 组件静态契约 + 置顶位置 + 样式注册/焦点/窄形态/减动效 +
+  诊断卡清理 + 双语键集一致）；`observability-math.test.ts`、`quarantine-plan.test.ts` 各增补回归小节。
+- 全量测试 112 → **113/113**（Core 56 / Host 12 / Client 32 / Contract 13）；验证链
+  build → typecheck → lint → kb:check → check:boundaries → test 全绿；沙箱/真机记录见 verification.md §8.24。

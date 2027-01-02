@@ -14,6 +14,7 @@
  * 原 2060 行单文件 `styles.css` 已按领域拆为 `styles/` 下的多份 CSS：
  * - `base.css`          面板容器、局部令牌、窄形态
  * - `controls.css`      头部、控件、提示条
+ * - `github-card.css`   置顶 GitHub 仓库信息与链接跳转卡片（cycle-36）
  * - `cards.css`         卡片网格、徽标、进度条、KPI
  * - `details.css`       描述列表、时间线、嫌疑排名、能力表、分区、归档、页脚
  * - `graph.css`         图谱主视图
@@ -27,6 +28,7 @@
 
 import baseCss from './styles/base.css'
 import controlsCss from './styles/controls.css'
+import githubCardCss from './styles/github-card.css'
 import cardsCss from './styles/cards.css'
 import detailsCss from './styles/details.css'
 import graphCss from './styles/graph.css'
@@ -41,6 +43,7 @@ export const STYLE_ELEMENT_ID = 'dsh-recency-guard-styles'
 export const PANEL_CSS = [
   baseCss,
   controlsCss,
+  githubCardCss,
   cardsCss,
   detailsCss,
   graphCss,

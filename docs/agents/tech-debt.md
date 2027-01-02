@@ -1,6 +1,6 @@
-# 技术债状态表（v0.24.0）
+# 技术债状态表（v0.25.0）
 
-> 数据来源：`.cycles/tech-debt/` 七条 + v0.19 自查新增四条（TD-8 ~ TD-11）+ v0.20.1 自查新增六条（TD-12 ~ TD-17）+ v0.20.2 审计新增六条（TD-18 ~ TD-23）+ v0.20.3 审计新增八条（TD-24 ~ TD-31）+ cycle-27 审计新增四条（TD-32 ~ TD-35）+ cycle-28 审计新增五条（TD-36 ~ TD-40）+ cycle-29/30 审计新增七条（TD-41 ~ TD-47）+ cycle-31 审计新增四条（TD-48 ~ TD-51）+ cycle-32 审计新增九条（TD-52 ~ TD-60）+ cycle-33 审计新增四条（TD-61 ~ TD-64）+ cycle-34 审计新增四条（TD-65 ~ TD-68）。**本表是结论，不是需求池**：
+> 数据来源：`.cycles/tech-debt/` 七条 + v0.19 自查新增四条（TD-8 ~ TD-11）+ v0.20.1 自查新增六条（TD-12 ~ TD-17）+ v0.20.2 审计新增六条（TD-18 ~ TD-23）+ v0.20.3 审计新增八条（TD-24 ~ TD-31）+ cycle-27 审计新增四条（TD-32 ~ TD-35）+ cycle-28 审计新增五条（TD-36 ~ TD-40）+ cycle-29/30 审计新增七条（TD-41 ~ TD-47）+ cycle-31 审计新增四条（TD-48 ~ TD-51）+ cycle-32 审计新增九条（TD-52 ~ TD-60）+ cycle-33 审计新增四条（TD-61 ~ TD-64）+ cycle-34 审计新增四条（TD-65 ~ TD-68）+ cycle-36 审计新增四条（TD-72 ~ TD-75）。**本表是结论，不是需求池**：
 > 每条给出「现象 / 本轮状态 / 证据（file:line 或测试名）/ 剩余风险」。
 > 注：TD-7 是本轮修复「路径逃逸」时**自查登记的新条目**（不是起点六条之一），
 > 一并纳入状态表，避免「修一个缺陷生出一个未登记风险」。
@@ -10,7 +10,7 @@
 > - **部分关闭**：常见失败路径被结构性消灭/收窄，但窗口或结构性问题仍在；
 > - **保留**：本轮有意不做，或不属于本插件（写明理由与触发条件）。
 >
-> 复核日期：2027-01-01（北京时间）。状态以本轮最终代码为准；若代码在本表落盘后继续改动，
+> 复核日期：2027-01-02（北京时间）。状态以本轮最终代码为准；若代码在本表落盘后继续改动，
 > 以 `npm test` 与源码行为为准重核。
 > **cycle-32 拆分注记**：原 `store.ts` 已按职责拆为 `store-contract.ts`（契约）、
 > `backup-store.ts`（备份）、`bundle-identity.ts`（包版本/运行指纹/ mtime）与 `store.ts`
@@ -268,3 +268,59 @@ grep -n "commitPartitionIndex\|writePartitionIndexLocked" src/host/guard/boot-or
   `GITHUB_RUN_ATTEMPT > 1` 且版本已存在时跳过 publish 继续收尾（首次运行仍拒绝覆盖）。
 - **本轮补救**：v0.24.0 已实际发布到 npm（`latest=0.24.0`），并手工以同源 npm 打包产物创建
   GitHub Release v0.24.0 与附件；该 workflow 修复进入 main 后随下一次发布生效。
+
+## 5. cycle-36 前端重设计、逻辑缺口与大文件拆分（v0.25.0）
+
+> **TD-68 进度更新（2027-01-02）**：历史基线 26 → **22** 条。本轮退出基线的 4 个文件：
+> `observe/observability.ts`（842 → 门面 307 行，拆出 `series-stats.ts` 166 / `interval-models.ts` 296 / `risk-ranking.ts` 127）、
+> `observe/preventive.ts`（389 行，改直连 `core/metric.ts` + `series-stats.ts`，不再绕道门面）、
+> `surface/tool-text.ts`（502 → 318 行门面 + `tool-text-sanitize.ts` 204 行）、
+> `client/graph/viewport.ts`（594 → 288 行视口变换门面 + `graph-geometry.ts` 336 行）；
+> `client/panel/GuardPanel.tsx` 870 → 695 行（卡片网格拆出 `PanelCardGrid.tsx` 230 行，行数基线同步下调）。
+> TD-68 仍为**部分关闭**：剩余 22 条基线见新条目 TD-75。
+
+### TD-72 · 观测层变点标签与崩溃时刻不同源（错位一位）—— 关闭（v0.25.0）
+
+- **现象**：`observability.computeMetrics` 旧实现 `crashTimes = crashed.map(at).filter(finite)`，
+  而 `crashLabels = crashed.map(at)` 未做同样的有限性过滤；只要观测序列里有一条结构合法但 `at`
+  损坏（不可 `Date.parse`）的崩溃记录，`crashTimes.length < crashLabels.length`，第 k 个变点会被
+  归因到第 k+1 个（乃至更后）崩溃时刻 —— 面板与工具展示的「变点发生在哪次崩溃」是错的。
+- **修法**：先同源派生 `crashed = observations.filter(o => o.crashed && Number.isFinite(Date.parse(o.at)))`，
+  再分别投影 `crashTimes` 与 `crashLabels`，两者长度恒等、索引一一对应。
+- **证据**：`tests/unit/observability-math.test.ts`「损坏 at 的崩溃观测不得错位变点标签（cycle-36）」。
+- **剩余风险**：`at` 损坏的那条崩溃不进时间轴（诚实缺失），其余统计（崩溃总数等）仍按
+  `observations` 原始崩溃标记计数 —— 两者口径不同是设计选择：计数用事实、回归只用可用时刻。
+
+### TD-73 · 隔离计划对「受保护联动者」只滤不选 —— 关闭（v0.25.0）
+
+- **现象**：`quarantine-plan.planQuarantine` 的依赖闭包含 `protected` 插件（例如官方组件依赖
+  某个待隔离的第三方插件）时，旧实现只把 protected 节点从 `fresh`（将停用名单）里过滤掉，
+  却仍把该候选选为隔离方案并停用根 —— 受保护插件随后在 import 阶段因依赖被禁用而崩溃，
+  等于「保护了它却把它推下悬崖」。
+- **修法**：候选的依赖闭包含 `protected` 或缺失插件 ⇒ 该候选**不可选**，顺延下一个候选；
+  一个都不剩时 `terminatedBy: 'no-candidate'`（不行动、不误伤）。
+- **证据**：`tests/unit/quarantine-plan.test.ts`「受保护联动者：候选不可选，顺延下一个（cycle-36）」。
+- **剩余风险**：闭包只覆盖声明式 `imports/requires` 边；运行期动态加载的隐性依赖无法从图上证伪。
+
+### TD-74 · 面板诊断卡裸外链与重复反馈入口 —— 关闭（v0.25.0）
+
+- **现象**：诊断卡的仓库行直接渲染快照里的 `repositoryUrl` 原文，未做协议/主机白名单校验
+  （`javascript:` / `data:` / 仿冒主机字符串都可能被宿主 WebView 渲染成可点击链接）；
+  Issues 按钮同时出现在诊断卡与新卡片中，两处文案与回退逻辑各写一遍。
+- **修法**：新增纯模型 `github-card-model.ts`：`parseGitHubRepo` 只认
+  `https://github.com/<owner>/<repo>[.git]`（允许 `git+` 前缀、单个尾斜杠；拒绝 http/ssh/其它主机/
+  userinfo/端口/查询串/子页面/`..`/控制字符/bidi/超长/非字符串），`safeGitHubUrl` 校验子路径与
+  简单 `#anchor`（拒查询串/空段/`..`）；反馈入口统一收敛到置顶 `GitHubCard`（5 链接全部
+  `target="_blank" rel="noopener noreferrer"`），诊断卡仓库行改用白名单 `baseUrl` 并删除重复按钮。
+- **证据**：`tests/client/github-card.test.ts`（模型边界 20+ 条 + 组件静态契约 + 置顶位置 +
+  样式焦点/窄形态/减动效 + 诊断卡清理 + 双语键集一致）。
+- **剩余风险**：白名单只覆盖 GitHub 仓库地址；若未来支持自建 Gitea/GitLab 仓库，需要新增独立解析器。
+
+### TD-75 · 残余历史超长文件（基线锁定，分周期拆）—— 保留（基线锁定）
+
+- **现状**：`check-boundaries` 基线 22 条（2027-01-02），主要残余：`GuardGraph.tsx` 1316、
+  `snapshot.ts` 702、`GraphParts.tsx` 704、`GuardPanel.tsx` 695、`store.ts` 719、`graph-model.ts` 575。
+  基线只减不增，新文件 >400 行直接失败。
+- **理由**：这些文件多为 React 渲染壳或已有内部段注释的单文件多职责，继续拆需要跨测试契约与
+  CSS 选择器同步，本轮只拆了「纯函数密度最高、拆分零行为变化」的四组模块；残余留待后续周期。
+- **触发条件**：下一次触碰对应文件的功能迭代时顺带按职责拆分并同步下调基线。

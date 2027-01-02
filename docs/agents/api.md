@@ -1,4 +1,4 @@
-# 对外面 API（dsh-recency-guard v0.24.0）
+# 对外面 API（dsh-recency-guard v0.25.0）
 
 > 本文件里的路由 / 工具签名 / 配置项从 `src/host/surface/routes.ts`、
 > `src/host/surface/tool-registration.ts`、`src/host/capability/capability.ts`
@@ -682,7 +682,7 @@ npx @deepseek-ai/dsh@<ver> plugin --profile <profile> add file:/绝对路径/dsh
 `dsh-recency-guard config: unknown key(s) "backupDir"; accepted keys are …`。
 这是有意的：带着拼错的配置静默运行，比不运行更危险。`$` 前缀键（cordis 内部簿记）豁免。
 
-## 6. 知识库与运行时技能接口（v0.24.0）
+## 6. 知识库与运行时技能接口（v0.24.0 起）
 
 ### 6.1 工具新增参数与 action
 

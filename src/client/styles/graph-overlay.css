@@ -74,13 +74,25 @@
 /* 分组标题横跨整行：网格是 auto-fit 的，若只占一列会把下一张卡片挤到
    标题右边 —— 读起来像「标题是卡片的一部分」。 */
 .rg-group-title {
+  position: relative;
   grid-column: 1 / -1;
   margin: 10px 0 0;
-  padding: 0 2px 6px;
+  padding: 0 2px 6px 10px;
   border-bottom: 1px solid var(--dsw-alias-border-l1);
   font-size: var(--dsw-font-s-15, 15px);
   font-weight: var(--dsw-font-s-15-font-weight, 600);
   color: var(--dsw-alias-label-primary);
+}
+/* 分组标题左侧的品牌色竖条（cycle-36 前端重设计）：纯装饰，强化层级。 */
+.rg-group-title::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 3px;
+  bottom: 9px;
+  width: 3px;
+  border-radius: 2px;
+  background: var(--dsw-alias-brand-primary);
 }
 .rg-group-title:first-child {
   margin-top: 0;

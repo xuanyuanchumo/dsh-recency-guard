@@ -416,6 +416,29 @@ function main(): void {
   check('一次未崩启动 ⇒ 无间隔统计', !once.intervals.defined)
   check('一次未崩启动 ⇒ 无崩溃检出率（无崩溃样本）', !once.detectionRate.defined)
 
+  console.log('\n== computeMetrics：损坏 at 的崩溃观测不得错位变点标签（cycle-36） ==')
+  {
+    // 旧实现先 `filter(Number.isFinite)` 筛时刻，却把**未筛**的 `crashed.map(o => o.at)`
+    // 当标签：只要有一条崩溃记录的 `at` 不可解析，后面所有标签整体错位一位 ⇒
+    // 变点 `at` 归因到错误的崩溃时刻（本插件最忌讳的错归因）。
+    const validIso = [0, 60_000, 120_000, 180_000, 240_000, 250_000, 255_000, 260_000].map((d) =>
+      new Date(BASE + d).toISOString(),
+    )
+    const corruptAt = computeMetrics(
+      [{ at: 'not-a-date', crashed: true }, ...validIso.map((at) => ({ at, crashed: true }))],
+      0.5,
+      [],
+      BASE,
+    )
+    const direct = cusumChangePoint(validIso.map((s) => Date.parse(s)), validIso)
+    check('损坏 at 的观测不进入崩溃序列（变点仍可判定）', corruptAt.changePoint.defined === direct.defined && direct.defined, {
+      cp: corruptAt.changePoint.defined,
+      direct: direct.defined,
+    })
+    check('变点时刻与有效标签对齐（不错位一位）', corruptAt.changePoint.value?.at === validIso[7], corruptAt.changePoint.value)
+    check('与直接调用 cusumChangePoint 的读数一致', JSON.stringify(corruptAt.changePoint) === JSON.stringify(direct))
+  }
+
   console.log('\n== 控制带（休哈特单值-MR）==')
   // 稳定过程：间隔在 60000ms 附近小幅波动 ⇒ 受控。
   const bandSteadyTimes = [0, 60_000, 120_500, 179_000, 240_000, 299_500].map((t) => BASE + t)

@@ -35,14 +35,6 @@ export interface MetricMeta {
  * 这条不变式由 `undefinedMetric` / `definedMetric` 两个构造器独占保证，
  * 上层不得手写字面量 —— 手写就会出现「有 reason 但有值」的伪状态。
  */
-
-/**
- * 一个可空的量化读数。
- *
- * `value` 与 `defined` 必须一致：`defined: false` ⇒ `value === null`。
- * 这条不变式由 `undefinedMetric` / `definedMetric` 两个构造器独占保证，
- * 上层不得手写字面量 —— 手写就会出现「有 reason 但有值」的伪状态。
- */
 export interface Metric<T> {
   /** 数值；不可判定时为 null。 */
   value: T | null
@@ -63,26 +55,14 @@ export interface Metric<T> {
 }
 
 /** 构造一个不可判定的读数（`value` 恒为 null，杜绝「无数据当零」）。 */
-
-/** 构造一个不可判定的读数（`value` 恒为 null，杜绝「无数据当零」）。 */
 export function undefinedMetric<T>(reason: string, label = '不可判定', meta?: MetricMeta): Metric<T> {
   return { value: null, defined: false, label, reason, ...(meta ?? {}) }
 }
 
 /** 构造一个可判定的读数。 */
-
-/** 构造一个可判定的读数。 */
 export function definedMetric<T>(value: T, label: string, meta?: MetricMeta): Metric<T> {
   return { value, defined: true, label, ...(meta ?? {}) }
 }
-
-/**
- * 样本充分度降级指数：conf(n) = 1 − 1/√n（n ≥ 1），n ≤ 0 ⇒ 0。
- *
- * 单调递增、上界 1、n=1 时为 0 —— 单样本不能支撑任何统计断言。
- * **它不是置信区间的覆盖概率**：真覆盖率需要分布假设与区间估计，
- * 这里只是「样本够不够」的一维单调代理，用来驱动前端的低置信标记。
- */
 
 /**
  * 样本充分度降级指数：conf(n) = 1 − 1/√n（n ≥ 1），n ≤ 0 ⇒ 0。
@@ -102,19 +82,10 @@ export function sampleConfidence(sampleSize: number): number {
  * digits ≈ log10(n) + 0.5，夹在 [1,4]：3 个样本只能报 1 位有效数字，
  * 100 个样本才配 2~3 位。内部值仍保留 4 位小数以便比对。
  */
-
-/**
- * 样本量能支撑的**显示**有效位数（不是统计保证，只是防伪精度的预算）。
- *
- * digits ≈ log10(n) + 0.5，夹在 [1,4]：3 个样本只能报 1 位有效数字，
- * 100 个样本才配 2~3 位。内部值仍保留 4 位小数以便比对。
- */
 export function displayDigits(sampleSize: number): number {
   if (!Number.isFinite(sampleSize) || sampleSize < 1) return 1
   return Math.max(1, Math.min(4, Math.round(Math.log10(sampleSize) + 0.5)))
 }
-
-/** 观测到的启动事实。 */
 
 /**
  * 崩溃序列 —— **所有**间隔/变点/趋势模型的唯一输入形态。
@@ -135,8 +106,6 @@ export interface CrashSeries {
 }
 
 /** 构建崩溃序列（正序 + 标签对齐）。O(n log n)。 */
-
-/** 构建崩溃序列（正序 + 标签对齐）。O(n log n)。 */
 export function crashSeries(crashTimes: readonly number[], labels: readonly string[] = []): CrashSeries {
   const pairs = crashTimes
     .map((t, index) => ({ t, label: labels[index] ?? null }))
@@ -148,14 +117,6 @@ export function crashSeries(crashTimes: readonly number[], labels: readonly stri
   return { times, labels: pairs.map((p) => p.label), gaps }
 }
 
-/**
- * 环形缓冲 —— 有界内存的「最近 W 条」容器。
- *
- * push 摊销 O(1)、内存 O(W)、快照 O(W)；相比 `arr.push` + `arr.shift()`
- * 少一次整体搬移（V8 的 shift 是 O(n)）。容量非法时**夹到 1**而不是抛异常：
- * 观测设施不该因为一个配置错误拖垮守护流程（同生命周期状态机的纪律）。
- */
-
 /** 总体方差（除以 n，与既有 CV 定义保持一致）。 */
 export function variance(values: readonly number[], mean: number): number {
   let acc = 0
@@ -163,8 +124,7 @@ export function variance(values: readonly number[], mean: number): number {
   return acc / values.length
 }
 
-/** 间隔离散度的 EWMA 趋势。 */
-
+/** 统一 4 位小数：内部值比对的唯一精度口径（显示位数另由 `displayDigits` 决定）。 */
 export function round4(value: number): number {
   return Math.round(value * 10000) / 10000
 }

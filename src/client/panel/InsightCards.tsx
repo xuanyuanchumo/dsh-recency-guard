@@ -4,6 +4,7 @@ import type { PanelSnapshotView } from './snapshot-view.ts'
 import type { GraphData } from '../../shared/graph-contract.ts'
 import { analyzeStructure, structureInsights, type NodeDegree } from '../graph/graph-analysis.ts'
 import { dataFlowStages, diagnosticsRows, markovView, stageLabelOf } from './panel-model.ts'
+import { parseGitHubRepo } from './github-card-model.ts'
 
 /**
  * v0.10 新增的三张洞察卡：马尔可夫矩阵、数据流、系统诊断。
@@ -192,16 +193,19 @@ export function DataFlowBody({ snapshot }: { snapshot: PanelSnapshotView }): Rea
 
 export function DiagnosticsBody({ snapshot }: { snapshot: PanelSnapshotView }): ReactElement {
   const rows = diagnosticsRows(snapshot)
-  const issuesUrl = snapshot.diagnostics.issuesUrl
   return (
-    <>
-      <dl className="rg-dl rg-dl-compact">
-        {rows.map((row) => (
+    <dl className="rg-dl rg-dl-compact">
+      {rows.map((row) => {
+        // 外链白名单（cycle-36 安全加固）：只把可解析的 GitHub 仓库地址渲染成可点链接
+        // （防清单注入 javascript:/任意域名）；反馈入口统一由置顶 GitHub 卡片承担，
+        // 这里不再重复放一个 issues 按钮。
+        const href = row.href === null ? null : (parseGitHubRepo(row.href)?.baseUrl ?? null)
+        return (
           <div key={row.key} className="rg-dl-pair">
             <dt>{row.label}</dt>
             <dd>
-              {row.href !== null ? (
-                <a className="rg-link" href={row.href} target="_blank" rel="noreferrer" title={row.href}>
+              {href !== null ? (
+                <a className="rg-link" href={href} target="_blank" rel="noopener noreferrer" title={href}>
                   {row.value}
                 </a>
               ) : (
@@ -209,13 +213,8 @@ export function DiagnosticsBody({ snapshot }: { snapshot: PanelSnapshotView }): 
               )}
             </dd>
           </div>
-        ))}
-      </dl>
-      {issuesUrl !== null && (
-        <a className="rg-button rg-button-small rg-issues-button" href={issuesUrl} target="_blank" rel="noreferrer" title={t('diagnostics.issuesHint')}>
-          {t('diagnostics.issues')} ↗
-        </a>
-      )}
-    </>
+        )
+      })}
+    </dl>
   )
 }

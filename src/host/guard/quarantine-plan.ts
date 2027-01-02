@@ -293,18 +293,32 @@ export function planQuarantine(
       return { quarantine, unresolved: errors, steps, terminatedBy: 'cap' }
     }
     // 依赖联动把「关一个」变成「关一组」：主目标之外的联动者也要算进配额。
+    //
+    // 受保护联动者（cycle-36 修复）：若某个候选的联动闭包里含受保护插件
+    // （官方组件 / 本守护自身），停用该候选就会让那个受保护插件在 import
+    // 处抛错 —— 不是「治好了」，只是把崩溃换了个受害者。这样的候选**不可选**，
+    // 顺延到下一个候选；一个都不剩 ⇒ 残余进 unresolved（terminatedBy='no-candidate'）。
     const ordered = orderCandidates(candidates)
-    const picked = ordered[0] as CandidatePlugin
-    const closure = dependentsClosure(plugins, [picked.name], disabled)
+    let picked: CandidatePlugin | undefined
+    let fresh: string[] = []
+    for (const candidate of ordered) {
+      const closure = dependentsClosure(plugins, [candidate.name], disabled)
+      const blocked = closure.some((name) => {
+        const plugin = plugins.find((p) => p.name === name)
+        return plugin === undefined || plugin.protected === true
+      })
+      if (blocked) continue
+      picked = candidate
+      fresh = closure
+      break
+    }
+    if (picked === undefined) {
+      return { quarantine, unresolved: errors, steps, terminatedBy: 'no-candidate' }
+    }
     // 配额必须先**整组**判定，不能「关到一半」：
     // 把 leaf 关掉、却因配额把依赖它的 mid 留下，mid 下一次启动就在 import
     // 处抛错 —— 那正是依赖联动要防的崩溃，而且它会被记成一次「新的」崩溃。
     // 所以整组放不进配额时宁可不动，残余如实进 unresolved（terminatedBy='cap'）。
-    const fresh = closure.filter((name) => {
-      if (disabled.has(name)) return false
-      const plugin = plugins.find((p) => p.name === name)
-      return plugin !== undefined && plugin.protected !== true
-    })
     if (quarantine.length + fresh.length > cap) {
       return { quarantine, unresolved: errors, steps, terminatedBy: 'cap' }
     }
@@ -314,7 +328,7 @@ export function planQuarantine(
       quarantine.push(name)
       if (name !== picked.name) linked.push(name)
     }
-    // 极端情形：主目标本身受保护（理论上不会，候选已排除）⇒ 防死循环。
+    // 防死循环护栏：候选筛选已排除受保护者，这里再确认主目标确实被停用。
     if (!disabled.has(picked.name)) {
       return { quarantine, unresolved: errors, steps, terminatedBy: 'no-candidate' }
     }

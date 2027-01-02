@@ -8,6 +8,58 @@
 `docs/agents/design.md` 的各版本章节里；自 0.20.0 起统一收拢到本文件，
 避免「三处版本叙述各说各话」。
 
+## [0.25.0] - 2027-01-02
+
+本轮主题：**面板重设计（置顶 GitHub 信息与链接卡片）、逻辑缺口修复与超大文件按职责拆分**（治理 cycle-36）。
+继续不设 DSH 宿主版本上界（`engines.dsh >=0.2.1-rc.5`、`dsh-plugin.json.x-host-compat.policy=open-ended`）。
+
+### Added
+
+- **置顶 GitHub 信息卡**：面板顶部新增 `GitHubCard`（`src/client/panel/GitHubCard.tsx` + 纯模型
+  `github-card-model.ts`），展示 owner/repo、当前插件版本 chip 与 5 个跳转链接（仓库 / Issues /
+  Releases / Changelog / 文档），全部 `target="_blank" rel="noopener noreferrer"`；
+  仓库地址走白名单解析 `parseGitHubRepo`（仅 `https://github.com/<owner>/<repo>[.git]`，允许 `git+`
+  前缀与单个尾斜杠；拒绝 http/ssh/其它主机/userinfo/端口/查询串/子页面/`..`/控制字符/bidi 与非字符串），
+  非法 `issuesUrl` 回退 `<base>/issues`，无合法仓库地址时整卡不渲染；子路径链接与锚点经 `safeGitHubUrl` 校验。
+  新增样式域 `src/client/styles/github-card.css`（主题变量、auto-fit 链接网格、hover/focus-visible、
+  窄形态 `[data-form='narrow']`、`prefers-reduced-motion`）。诊断卡移除重复的反馈按钮与裸仓库链接，
+  改为白名单 baseUrl。
+- **前端视觉刷新**：卡片 hover 过渡与阴影、KPI 顶部品牌细线、顶栏 hairline 与标题字距、图谱分组标题品牌竖条 —
+  均不改变盒模型，不引入横向溢出。i18n 新增顶层 `github` 段（zh/en 键集一致）。
+
+### Fixed
+
+- **观测层变点标签错位**（`observability.computeMetrics`）：`crashTimes` 已按 `Number.isFinite(Date.parse(at))`
+  过滤，而 `crashLabels` 仍用未过滤的 `crashed.map(at)`，一条损坏 `at` 会让后续所有变点归因错位一位；
+  现改为同源派生 `crashed` 再分别投影，附回归测试。
+- **隔离计划受保护联动者漏洞**（`quarantine-plan.planQuarantine`）：候选依赖闭包含 `protected` 插件
+  （或缺失插件）时旧实现只把 protected 从 `fresh` 滤掉、仍停用根，导致受保护插件 import 时崩溃；
+  现改为该候选不可选并顺延下一个，一个不剩时 `terminatedBy:'no-candidate'`，附回归测试。
+- **文档漂移**：`lifecycle.ts` 的 `crashTrend` / `TrendResult.rawSlope` 注释原写「崩溃数/天」，
+  实际实现对相邻崩溃间隔回归（x=间隔序号、y=间隔小时，单位 小时/次），已改正并注明 `samples`=崩溃数−1。
+- **文本完整性**：修复 `epoch-guard.ts` 与 `tool-text.ts` 两处 U+FFFD 乱码；清理重复/错位 JSDoc 与重复 CSS 块。
+
+### Changed
+
+- **超大文件按领域边界拆分**（`check-boundaries` 历史基线 26 → 22 条，全部为精确行数）：
+  - `observe/observability.ts` 842 行 → 门面 + `series-stats.ts`（RingBuffer/tailWindow/中位数/MAD/分位数/EWMA）、
+    `interval-models.ts`（崩溃间隔统计/趋势/CUSUM 变点/崩溃压力）、`risk-ranking.ts`（风险分级与排序）；门面 re-export 旧符号不变。
+  - `observe/preventive.ts` 改为直接依赖 `core/metric.ts` 与 `series-stats.ts`，不再绕道门面，退出基线。
+  - `surface/tool-text.ts` 502 行 → 保留宽度/折行/有界列表/路径与时间投影，拆出 `tool-text-sanitize.ts`
+    （ANSI/CSI 剥离、控制字符清洗、行首与 Markdown 转义），门面 re-export 原语。
+  - `client/graph/viewport.ts` 594 行 → 拆出 `graph-geometry.ts`（命中网格、裁剪、曲线/平行边几何、节点匹配与检索摘要），
+    `viewport.ts` 保留视口变换并 re-export，仅 `import type` 无值依赖环。
+  - `client/panel/GuardPanel.tsx` 870 → 695 行：卡片网格 JSX 拆至 `PanelCardGrid.tsx`；静态契约测试同步读取两文件。
+- **仓库清理**：删除根目录未跟踪杂物（`debug.log`、`.tmp-sb-gui.log`、`.tmp/` 约 130MB 旧沙箱草稿）。
+
+### Tests / Docs
+
+- 新增 `tests/client/github-card.test.ts`（URL 白名单模型边界、组件静态契约、置顶位置、样式注册/焦点/窄形态/减动效、
+  诊断卡重复入口清理、双语文案键集一致）；`observability-math.test.ts`、`quarantine-plan.test.ts` 各增补回归小节；
+  全量测试 112→113/113（Core 56 / Host 12 / Client 32 / Contract 13）。
+- 文档集同步：README、CHANGELOG、docs/agents（README/architecture/api/capabilities/conventions/design/tech-debt/
+  verification/market-submission）、kb/架构总览·面板与图谱、docs/research/11 号研究与索引，版本锚点 0.25.0。
+
 ## [0.24.0] - 2027-01-01
 
 本轮主题：**内置中文知识库、运行时专业技能与代码规模边界门**（治理 cycle-35）。
